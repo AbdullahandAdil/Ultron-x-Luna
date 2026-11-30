@@ -12,9 +12,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ultone.assistant.data.AppPreferences
 import com.ultone.assistant.data.Persona
 
 private val SettingsGold = Color(0xFFD9AE50)
@@ -31,10 +33,24 @@ fun SettingsScreen(
     selectedPersona: Persona,
     onPersonaChanged: (Persona) -> Unit
 ) {
-    var language by remember { mutableStateOf("Auto") }
-    var voiceEnabled by remember { mutableStateOf(true) }
-    var voicePersonality by remember { mutableStateOf("Automatic") }
-    var languageExpanded by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    // Load saved settings
+    var language by remember {
+        mutableStateOf(AppPreferences.getLanguage(context))
+    }
+
+    var voiceEnabled by remember {
+        mutableStateOf(AppPreferences.isVoiceEnabled(context))
+    }
+
+    var voicePersonality by remember {
+        mutableStateOf(AppPreferences.getVoicePersonality(context))
+    }
+
+    var languageExpanded by remember {
+        mutableStateOf(false)
+    }
 
     val languages = listOf(
         "Auto",
@@ -131,14 +147,20 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = if (voiceEnabled) "Voice Enabled" else "Voice Disabled",
+                    text = if (voiceEnabled)
+                        "Voice Enabled"
+                    else
+                        "Voice Disabled",
                     color = SettingsText,
                     fontSize = 13.sp
                 )
 
                 Switch(
                     checked = voiceEnabled,
-                    onCheckedChange = { voiceEnabled = it },
+                    onCheckedChange = {
+                        voiceEnabled = it
+                        AppPreferences.saveVoiceEnabled(context, it)
+                    },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = SettingsDark,
                         checkedTrackColor = SettingsGold
@@ -157,7 +179,13 @@ fun SettingsScreen(
                 listOf("Automatic", "Deep", "Soft").forEach { option ->
                     FilterChip(
                         selected = voicePersonality == option,
-                        onClick = { voicePersonality = option },
+                        onClick = {
+                            voicePersonality = option
+                            AppPreferences.saveVoicePersonality(
+                                context,
+                                option
+                            )
+                        },
                         label = {
                             Text(
                                 text = option,
@@ -213,6 +241,12 @@ fun SettingsScreen(
                             },
                             onClick = {
                                 language = option
+
+                                AppPreferences.saveLanguage(
+                                    context,
+                                    option
+                                )
+
                                 languageExpanded = false
                             }
                         )
@@ -442,8 +476,10 @@ private fun PersonaButton(
         modifier = modifier.height(46.dp),
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (selected) color.copy(alpha = 0.15f)
-            else Color.Transparent,
+            containerColor = if (selected)
+                color.copy(alpha = 0.15f)
+            else
+                Color.Transparent,
             contentColor = color
         ),
         border = androidx.compose.foundation.BorderStroke(
