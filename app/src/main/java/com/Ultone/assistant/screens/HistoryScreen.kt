@@ -7,13 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccessTime
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -102,11 +95,10 @@ fun HistoryScreen() {
                 contentAlignment = Alignment.Center
             ) {
 
-                Icon(
-                    imageVector = Icons.Default.AccessTime,
-                    contentDescription = "History",
-                    tint = HistoryGold,
-                    modifier = Modifier.size(24.dp)
+                Text(
+                    text = "◷",
+                    color = HistoryGold,
+                    fontSize = 30.sp
                 )
             }
         }
@@ -128,28 +120,26 @@ fun HistoryScreen() {
                 )
             },
             leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = "Search",
-                    tint = HistoryMuted
+                Text(
+                    text = "⌕",
+                    color = HistoryMuted,
+                    fontSize = 27.sp
                 )
             },
             trailingIcon = {
 
                 if (searchQuery.isNotEmpty()) {
 
-                    IconButton(
-                        onClick = {
-                            searchQuery = ""
-                        }
-                    ) {
-
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Clear",
-                            tint = HistoryMuted
-                        )
-                    }
+                    Text(
+                        text = "✕",
+                        color = HistoryMuted,
+                        fontSize = 18.sp,
+                        modifier = Modifier
+                            .clickable {
+                                searchQuery = ""
+                            }
+                            .padding(8.dp)
+                    )
                 }
             },
             singleLine = true,
@@ -293,7 +283,7 @@ private fun EmptyHistoryState(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
 
-        // ICON
+        // HISTORY SYMBOL
 
         Box(
             modifier = Modifier
@@ -310,11 +300,10 @@ private fun EmptyHistoryState(
             contentAlignment = Alignment.Center
         ) {
 
-            Icon(
-                imageVector = Icons.Default.AccessTime,
-                contentDescription = null,
-                tint = HistoryGold,
-                modifier = Modifier.size(36.dp)
+            Text(
+                text = "◷",
+                color = HistoryGold,
+                fontSize = 42.sp
             )
         }
 
@@ -335,7 +324,7 @@ private fun EmptyHistoryState(
 
         Spacer(modifier = Modifier.height(9.dp))
 
-        // EMPTY DESCRIPTION
+        // DESCRIPTION
 
         val description = when {
 
@@ -372,11 +361,10 @@ private fun EmptyHistoryState(
             horizontalArrangement = Arrangement.Center
         ) {
 
-            Icon(
-                imageVector = Icons.Default.Lock,
-                contentDescription = null,
-                tint = HistoryGold,
-                modifier = Modifier.size(14.dp)
+            Text(
+                text = "◆",
+                color = HistoryGold,
+                fontSize = 12.sp
             )
 
             Spacer(modifier = Modifier.width(7.dp))
