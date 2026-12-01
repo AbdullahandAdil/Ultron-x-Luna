@@ -79,6 +79,7 @@ fun SettingsScreen(
 
     var modelLoaded by remember {
         mutableStateOf(false)
+    }
   
     var modelBusy by remember {
         mutableStateOf(false)
