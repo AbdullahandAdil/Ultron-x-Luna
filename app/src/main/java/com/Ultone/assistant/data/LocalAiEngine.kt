@@ -12,7 +12,10 @@ import java.io.File
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 
 class LocalAiEngine(context: Context) {
 
@@ -35,7 +38,7 @@ class LocalAiEngine(context: Context) {
     private val appContext = context.applicationContext
     private val cachePath = appContext.cacheDir.absolutePath
 
-    // Engine aur Conversation hamesha ek hi thread par chalenge.
+    // Engine aur Conversation ek hi thread par chalenge.
     private val engineDispatcher =
         Executors.newSingleThreadExecutor().asCoroutineDispatcher()
 
@@ -119,7 +122,6 @@ class LocalAiEngine(context: Context) {
             return Pair(newEngine, newConversation)
 
         } catch (e: Exception) {
-            // Failed initialization wale Engine ko close nahi karna.
             if (initialized) {
                 newEngine.close()
             }
@@ -183,6 +185,30 @@ class LocalAiEngine(context: Context) {
         }
     }
 
+    // REAL-TIME STREAMING
+    // Model ke har naye text chunk ko turant UI tak bhejta hai.
+    fun streamMessage(message: String): Flow<String> = flow {
+
+        if (message.isBlank()) {
+            throw IllegalArgumentException(
+                "Message cannot be empty."
+            )
+        }
+
+        val activeConversation =
+            conversation ?: throw IllegalStateException(
+                "Local AI model is not loaded."
+            )
+
+        activeConversation
+            .sendMessageAsync(message)
+            .collect { chunk ->
+                emit(chunk.toString())
+            }
+
+    }.flowOn(engineDispatcher)
+
+    // Purana non-streaming function compatibility ke liye.
     suspend fun sendMessage(
         message: String
     ): Result<String> = withContext(engineDispatcher) {
