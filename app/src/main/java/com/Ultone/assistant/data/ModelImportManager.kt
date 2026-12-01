@@ -183,4 +183,13 @@ class ModelImportManager(context: Context) {
                 file.isFile &&
                 file.length() >= 500L * 1024L * 1024L
     }
+            fun deleteModel(): Boolean {
+    val file = getImportedModel()
+
+    return if (file.exists()) {
+        file.delete()
+    } else {
+        true
+    }
+            }
 }
