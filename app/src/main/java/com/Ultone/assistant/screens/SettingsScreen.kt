@@ -1,6 +1,8 @@
 
 package com.ultone.assistant.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -20,6 +22,9 @@ import com.ultone.assistant.data.AppPreferences
 import com.ultone.assistant.data.Persona
 import com.ultone.assistant.data.DeviceCompatibilityChecker
 import com.ultone.assistant.data.LocalAiReadiness
+import com.ultone.assistant.data.LocalAiEngine
+import com.ultone.assistant.data.ModelImportManager
+import kotlinx.coroutines.launch
 
 private val SettingsGold = Color(0xFFD9AE50)
 private val SettingsDark = Color(0xFF080B14)
@@ -36,9 +41,18 @@ fun SettingsScreen(
     onPersonaChanged: (Persona) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val deviceInfo = remember(context) {
         DeviceCompatibilityChecker.check(context)
+    }
+
+    val modelImportManager = remember(context) {
+        ModelImportManager(context)
+    }
+
+    val localAiEngine = remember(context) {
+        LocalAiEngine(context)
     }
 
     var language by remember {
@@ -57,6 +71,28 @@ fun SettingsScreen(
         mutableStateOf(false)
     }
 
+    var modelImported by remember {
+        mutableStateOf(modelImportManager.isModelImported())
+    }
+
+    var modelLoaded by remember {
+        mutableStateOf(false)
+    }
+
+    var modelBusy by remember {
+        mutableStateOf(false)
+    }
+
+    var showDeleteDialog by remember {
+        mutableStateOf(false)
+    }
+
+    var modelMessage by remember {
+        mutableStateOf("")
+    }
+
+    val modelFileName = "gemma3-1b-it-int4.litertlm"
+
     val languages = listOf(
         "Auto",
         "English",
@@ -64,6 +100,39 @@ fun SettingsScreen(
         "Urdu",
         "Arabic"
     )
+
+    val modelPicker =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri ->
+
+            if (uri != null) {
+
+                scope.launch {
+
+                    modelBusy = true
+                    modelMessage = "Importing model..."
+
+                    val result =
+                        modelImportManager.importModel(uri)
+
+                    result.fold(
+                        onSuccess = {
+                            modelImported = true
+                            modelLoaded = false
+                            modelMessage =
+                                "Gemma model imported successfully."
+                        },
+                        onFailure = {
+                            modelMessage =
+                                "Import failed: ${it.message}"
+                        }
+                    )
+
+                    modelBusy = false
+                }
+            }
+        }
 
     Column(
         modifier = Modifier
@@ -412,6 +481,252 @@ fun SettingsScreen(
                 text = deviceInfo.recommendation,
                 color = SettingsMuted,
                 fontSize = 11.sp
+            )
+        }
+
+        // LOCAL AI MODEL MANAGER
+
+        SettingsHeading("LOCAL AI MODEL MANAGER")
+
+        SettingsCard(
+            title = "Gemma 3 1B IT",
+            description = "Manage your downloaded Local AI model"
+        ) {
+
+            SettingsInfoRow(
+                "AI",
+                "Model",
+                "Gemma 3 1B IT INT4"
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            SettingsInfoRow(
+                "S",
+                "Storage",
+                "Private app Internal Storage"
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            SettingsInfoRow(
+                "F",
+                "File",
+                if (modelImported)
+                    modelFileName
+                else
+                    "Model not imported"
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = if (modelImported)
+                    "● MODEL IMPORTED"
+                else
+                    "● MODEL NOT IMPORTED",
+                color = if (modelImported)
+                    Color(0xFF54D68B)
+                else
+                    SettingsGold,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            if (modelLoaded) {
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "● MODEL LOADED IN MEMORY",
+                    color = SettingsCyan,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(15.dp))
+
+            Button(
+                onClick = {
+                    modelPicker.launch(
+                        arrayOf("*/*")
+                    )
+                },
+                enabled = !modelBusy,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SettingsGold,
+                    contentColor = SettingsDark
+                )
+            ) {
+                Text(
+                    text = if (modelImported)
+                        "REPLACE MODEL"
+                    else
+                        "IMPORT GEMMA MODEL",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(9.dp))
+
+            OutlinedButton(
+                onClick = {
+
+                    val file =
+                        modelImportManager.getImportedModel()
+
+                    scope.launch {
+
+                        modelBusy = true
+                        modelMessage = "Loading Local AI model..."
+
+                        val result =
+                            localAiEngine.loadModel(
+                                file.absolutePath
+                            )
+
+                        result.fold(
+                            onSuccess = {
+                                modelLoaded = true
+                                modelMessage =
+                                    "Local AI model loaded successfully."
+                            },
+                            onFailure = {
+                                modelLoaded = false
+                                modelMessage =
+                                    "Model loading failed: ${it.message}"
+                            }
+                        )
+
+                        modelBusy = false
+                    }
+                },
+                enabled = modelImported && !modelBusy,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = SettingsCyan
+                )
+            ) {
+                Text("LOAD LOCAL AI MODEL")
+            }
+
+            Spacer(modifier = Modifier.height(9.dp))
+
+            OutlinedButton(
+                onClick = {
+                    showDeleteDialog = true
+                },
+                enabled = modelImported && !modelBusy,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = Color(0xFFFF6B6B)
+                )
+            ) {
+                Text("DELETE MODEL")
+            }
+
+            if (modelBusy) {
+                Spacer(modifier = Modifier.height(14.dp))
+
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = SettingsGold,
+                    trackColor = SettingsBorder
+                )
+            }
+
+            if (modelMessage.isNotBlank()) {
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = modelMessage,
+                    color = SettingsMuted,
+                    fontSize = 11.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "The model is stored in private app storage. Clearing app data or uninstalling the app will remove it.",
+                color = SettingsMuted,
+                fontSize = 10.sp
+            )
+        }
+
+        // DELETE CONFIRMATION
+
+        if (showDeleteDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    showDeleteDialog = false
+                },
+                title = {
+                    Text("Delete Gemma Model?")
+                },
+                text = {
+                    Text(
+                        "This will permanently delete the imported model from this app. You will need to import it again to use Local AI."
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+
+                            showDeleteDialog = false
+
+                            scope.launch {
+
+                                modelBusy = true
+
+                                try {
+                                    localAiEngine.close()
+
+                                    val deleted =
+                                        modelImportManager.deleteModel(
+                                            modelFileName
+                                        )
+
+                                    modelImported =
+                                        modelImportManager.isModelImported()
+
+                                    modelLoaded = false
+
+                                    modelMessage =
+                                        if (deleted) {
+                                            "Model deleted."
+                                        } else {
+                                            "Could not delete model."
+                                        }
+
+                                } catch (e: Exception) {
+                                    modelMessage =
+                                        "Delete failed: ${e.message}"
+                                }
+
+                                modelBusy = false
+                            }
+                        }
+                    ) {
+                        Text(
+                            "DELETE",
+                            color = Color(0xFFFF6B6B)
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showDeleteDialog = false
+                        }
+                    ) {
+                        Text("CANCEL")
+                    }
+                },
+                containerColor = SettingsCard,
+                titleContentColor = SettingsText,
+                textContentColor = SettingsMuted
             )
         }
 
