@@ -20,10 +20,21 @@ class ModelImportManager(context: Context) {
         "local_models"
     )
 
+    private val preferences = appContext.getSharedPreferences(
+        "ultone_local_model",
+        Context.MODE_PRIVATE
+    )
+
+    companion object {
+        private const val KEY_MODEL_FILENAME = "model_filename"
+        private const val DEFAULT_MODEL =
+            "gemma3-1b-it-int4.litertlm"
+    }
+
     suspend fun importModel(uri: Uri): Result<File> =
         withContext(Dispatchers.IO) {
 
-            val temporaryFile: File
+            var temporaryFile: File? = null
 
             try {
                 if (!modelDirectory.exists() &&
@@ -125,14 +136,17 @@ class ModelImportManager(context: Context) {
                     )
                 }
 
+                preferences.edit()
+                    .putString(KEY_MODEL_FILENAME, fileName)
+                    .apply()
+
                 Result.success(finalFile)
 
             } catch (e: Exception) {
 
-                File(
-                    modelDirectory,
-                    "*.importing"
-                ).delete()
+                temporaryFile?.let {
+                    if (it.exists()) it.delete()
+                }
 
                 Result.failure(e)
             }
@@ -169,10 +183,12 @@ class ModelImportManager(context: Context) {
 
     fun getImportedModel(): File {
 
-        return File(
-            modelDirectory,
-            "gemma3-1b-it-int4.litertlm"
-        )
+        val savedName = preferences.getString(
+            KEY_MODEL_FILENAME,
+            DEFAULT_MODEL
+        ) ?: DEFAULT_MODEL
+
+        return File(modelDirectory, savedName)
     }
 
     fun isModelImported(): Boolean {
@@ -183,13 +199,23 @@ class ModelImportManager(context: Context) {
                 file.isFile &&
                 file.length() >= 500L * 1024L * 1024L
     }
-            fun deleteModel(): Boolean {
-    val file = getImportedModel()
 
-    return if (file.exists()) {
-        file.delete()
-    } else {
-        true
+    fun deleteModel(): Boolean {
+
+        val file = getImportedModel()
+
+        val deleted = if (file.exists()) {
+            file.delete()
+        } else {
+            true
+        }
+
+        if (deleted) {
+            preferences.edit()
+                .remove(KEY_MODEL_FILENAME)
+                .apply()
+        }
+
+        return deleted
     }
-            }
 }
