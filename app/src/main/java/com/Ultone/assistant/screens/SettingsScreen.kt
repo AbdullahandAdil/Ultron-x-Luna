@@ -51,8 +51,10 @@ fun SettingsScreen(
         ModelImportManager(context)
     }
 
-    val localAiEngine = remember(context) {
-        LocalAiEngine(context)
+    val localAiEngine = remember(context) 
+  {
+    
+        LocalAiEngine.getInstance(context)
     }
 
     var language by remember {
@@ -77,8 +79,7 @@ fun SettingsScreen(
 
     var modelLoaded by remember {
         mutableStateOf(false)
-    }
-
+  
     var modelBusy by remember {
         mutableStateOf(false)
     }
