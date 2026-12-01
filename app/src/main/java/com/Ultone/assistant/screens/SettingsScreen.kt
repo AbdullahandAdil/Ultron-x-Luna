@@ -684,9 +684,7 @@ fun SettingsScreen(
                                     localAiEngine.close()
 
                                     val deleted =
-                                        modelImportManager.deleteModel(
-                                            modelFileName
-                                        )
+                                      modelImportManager.deleteModel()
 
                                     modelImported =
                                         modelImportManager.isModelImported()
