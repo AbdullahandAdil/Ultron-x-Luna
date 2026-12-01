@@ -1,10 +1,17 @@
+
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- INTERNET -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- NETWORK STATUS -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- VOICE ASSISTANT -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- SPEECH RECOGNITION -->
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />
@@ -13,9 +20,10 @@
 
     <application
         android:allowBackup="true"
-        android:label="ULTRON AI Assistant"
+        android:label="Ultron x Luna"
         android:theme="@android:style/Theme.Material.NoActionBar"
-        android:supportsRtl="true">
+        android:supportsRtl="true"
+        android:hardwareAccelerated="true">
 
         <activity
             android:name=".MainActivity"
