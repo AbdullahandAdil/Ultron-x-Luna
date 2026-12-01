@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.ultone.assistant.components.BottomNavigationBar
 import com.ultone.assistant.data.AppPreferences
+import com.ultone.assistant.data.LocalAiEngine
+import com.ultone.assistant.data.ModelImportManager
 import com.ultone.assistant.data.Persona
 import com.ultone.assistant.screens.*
 import com.ultone.assistant.theme.UltronLunaTheme
@@ -46,6 +48,27 @@ class MainActivity : ComponentActivity() {
 fun UltronLunaApp() {
 
     val context = LocalContext.current
+
+    // Local Model Manager
+    val modelImportManager = remember(context) {
+        ModelImportManager(context)
+    }
+
+    // Automatically load Local AI Model on app startup
+    LaunchedEffect(Unit) {
+        try {
+            if (modelImportManager.isModelImported()) {
+
+                val modelFile =
+                    modelImportManager.getImportedModel()
+
+                LocalAiEngine.getInstance(context)
+                    .loadModel(modelFile.absolutePath)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
 
     var currentPage by remember {
         mutableStateOf(AppPage.SPLASH)
@@ -131,8 +154,6 @@ fun UltronLunaApp() {
         }
 
         AppPage.HOME -> {
-            // HomeScreen already contains BottomNavigationBar.
-            // Do not wrap it in PageWithNavigation.
             HomeScreen(
                 selectedPersona = selectedPersona,
                 userName = userName,
