@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ultone.assistant.data.AppPreferences
 import com.ultone.assistant.data.Persona
+import com.ultone.assistant.data.DeviceCompatibilityChecker
+import com.ultone.assistant.data.LocalAiReadiness
 
 private val SettingsGold = Color(0xFFD9AE50)
 private val SettingsDark = Color(0xFF080B14)
@@ -34,6 +36,10 @@ fun SettingsScreen(
     onPersonaChanged: (Persona) -> Unit
 ) {
     val context = LocalContext.current
+
+    val deviceInfo = remember(context) {
+        DeviceCompatibilityChecker.check(context)
+    }
 
     var language by remember {
         mutableStateOf(AppPreferences.getLanguage(context))
@@ -319,6 +325,93 @@ fun SettingsScreen(
                 "●",
                 "Sensitive Actions",
                 "Important actions will require your confirmation"
+            )
+        }
+
+        // LOCAL AI COMPATIBILITY
+
+        SettingsHeading("LOCAL AI COMPATIBILITY")
+
+        SettingsCard(
+            title = "Device Analysis",
+            description = "Check whether your phone can support Local AI"
+        ) {
+            SettingsInfoRow(
+                "R",
+                "Total RAM",
+                "${deviceInfo.totalRamMb / 1024} GB"
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            SettingsInfoRow(
+                "M",
+                "Available RAM",
+                "${deviceInfo.availableRamMb} MB"
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            SettingsInfoRow(
+                "S",
+                "Free Storage",
+                "${"%.1f".format(deviceInfo.freeStorageGb)} GB"
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            SettingsInfoRow(
+                "A",
+                "Android Version",
+                "${deviceInfo.androidVersion}"
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            SettingsInfoRow(
+                "64",
+                "Processor",
+                if (deviceInfo.is64Bit)
+                    "64-bit supported"
+                else
+                    "64-bit not supported"
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            val statusColor = when (deviceInfo.readiness) {
+                LocalAiReadiness.READY ->
+                    Color(0xFF54D68B)
+
+                LocalAiReadiness.LIMITED ->
+                    SettingsGold
+
+                LocalAiReadiness.NOT_RECOMMENDED ->
+                    Color(0xFFFF6B6B)
+            }
+
+            Text(
+                text = when (deviceInfo.readiness) {
+                    LocalAiReadiness.READY ->
+                        "LOCAL AI: POTENTIALLY READY"
+
+                    LocalAiReadiness.LIMITED ->
+                        "LOCAL AI: LIMITED SUPPORT"
+
+                    LocalAiReadiness.NOT_RECOMMENDED ->
+                        "CLOUD AI RECOMMENDED"
+                },
+                color = statusColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = deviceInfo.recommendation,
+                color = SettingsMuted,
+                fontSize = 11.sp
             )
         }
 
