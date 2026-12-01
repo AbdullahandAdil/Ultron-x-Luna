@@ -27,8 +27,15 @@ class ModelImportManager(context: Context) {
 
     companion object {
         private const val KEY_MODEL_FILENAME = "model_filename"
+
         private const val DEFAULT_MODEL =
-            "gemma3-1b-it-int4.litertlm"
+            "gemma-4-E2B-it.litertlm"
+
+        private const val MIN_MODEL_SIZE =
+            500L * 1024L * 1024L
+
+        private const val MAX_MODEL_SIZE =
+            4L * 1024L * 1024L * 1024L
     }
 
     suspend fun importModel(uri: Uri): Result<File> =
@@ -101,26 +108,26 @@ class ModelImportManager(context: Context) {
 
                                 if (count == -1) break
 
+                                copiedBytes += count
+
+                                if (copiedBytes > MAX_MODEL_SIZE) {
+                                    throw IOException(
+                                        "Model file exceeds the 4 GB limit."
+                                    )
+                                }
+
                                 output.write(
                                     buffer,
                                     0,
                                     count
                                 )
-
-                                copiedBytes += count
                             }
                         }
                 }
 
-                if (copiedBytes < 500L * 1024L * 1024L) {
+                if (copiedBytes < MIN_MODEL_SIZE) {
                     throw IOException(
                         "Model file is too small or incomplete."
-                    )
-                }
-
-                if (copiedBytes > 1024L * 1024L * 1024L) {
-                    throw IOException(
-                        "Model file is larger than expected."
                     )
                 }
 
@@ -197,7 +204,7 @@ class ModelImportManager(context: Context) {
 
         return file.exists() &&
                 file.isFile &&
-                file.length() >= 500L * 1024L * 1024L
+                file.length() >= MIN_MODEL_SIZE
     }
 
     fun deleteModel(): Boolean {
