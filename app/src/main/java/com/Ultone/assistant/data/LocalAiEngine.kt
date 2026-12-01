@@ -16,6 +16,22 @@ import kotlinx.coroutines.withContext
 
 class LocalAiEngine(context: Context) {
 
+    companion object {
+
+        @Volatile
+        private var sharedInstance: LocalAiEngine? = null
+
+        fun getInstance(context: Context): LocalAiEngine {
+            return sharedInstance ?: synchronized(this) {
+                sharedInstance ?: LocalAiEngine(
+                    context.applicationContext
+                ).also {
+                    sharedInstance = it
+                }
+            }
+        }
+    }
+
     private val appContext = context.applicationContext
     private val cachePath = appContext.cacheDir.absolutePath
 
@@ -58,8 +74,6 @@ class LocalAiEngine(context: Context) {
                         )
                     )
 
-                    // Engine ko tabhi save karenge
-                    // jab initialization successful ho.
                     newEngine.initialize()
 
                     engine = newEngine
@@ -70,7 +84,6 @@ class LocalAiEngine(context: Context) {
                                 """
                                 You are Ultron x Luna, a helpful
                                 multilingual personal AI assistant.
-                                Give clear, accurate and useful answers.
                                 """.trimIndent()
                             )
                         )
