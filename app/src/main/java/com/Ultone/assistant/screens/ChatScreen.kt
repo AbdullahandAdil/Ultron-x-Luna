@@ -20,12 +20,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ultone.assistant.data.AIService
 import com.ultone.assistant.data.Persona
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val ChatGold = Color(0xFFD9AE50)
 private val ChatDark = Color(0xFF080B14)
@@ -35,6 +37,81 @@ private data class ChatMessage(
     val text: String,
     val isUser: Boolean
 )
+
+// SAVE CHAT HISTORY
+
+private fun saveChatHistory(
+    context: android.content.Context,
+    persona: Persona,
+    messages: List<ChatMessage>
+) {
+    try {
+        val jsonArray = JSONArray()
+
+        messages.forEach { chatMessage ->
+
+            jsonArray.put(
+                JSONObject()
+                    .put("text", chatMessage.text)
+                    .put("isUser", chatMessage.isUser)
+            )
+        }
+
+        context.getSharedPreferences(
+            "ultone_chat_history",
+            android.content.Context.MODE_PRIVATE
+        ).edit()
+            .putString(
+                "chat_${persona.name}",
+                jsonArray.toString()
+            )
+            .apply()
+
+    } catch (e: Exception) {
+        e.printStackTrace()
+    }
+}
+
+// LOAD CHAT HISTORY
+
+private fun loadChatHistory(
+    context: android.content.Context,
+    persona: Persona
+): List<ChatMessage> {
+
+    return try {
+
+        val savedData = context.getSharedPreferences(
+            "ultone_chat_history",
+            android.content.Context.MODE_PRIVATE
+        ).getString("chat_${persona.name}", null)
+
+        if (savedData.isNullOrBlank()) {
+            emptyList()
+        } else {
+
+            val jsonArray = JSONArray(savedData)
+            val result = mutableListOf<ChatMessage>()
+
+            for (i in 0 until jsonArray.length()) {
+
+                val item = jsonArray.getJSONObject(i)
+
+                result.add(
+                    ChatMessage(
+                        text = item.optString("text", ""),
+                        isUser = item.optBoolean("isUser", false)
+                    )
+                )
+            }
+
+            result
+        }
+
+    } catch (e: Exception) {
+        emptyList()
+    }
+}
 
 @Composable
 fun ChatScreen(
@@ -56,25 +133,47 @@ fun ChatScreen(
         mutableStateOf(false)
     }
 
-    val messages = remember {
-        mutableStateListOf<ChatMessage>()
+    // LOAD SAVED HISTORY
+
+    val messages = remember(context, selectedPersona) {
+        mutableStateListOf<ChatMessage>().apply {
+            addAll(
+                loadChatHistory(
+                    context,
+                    selectedPersona
+                )
+            )
+        }
     }
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(selectedPersona, userName) {
-        messages.clear()
+    // ADD GREETING ONLY FOR NEW CHAT
 
-        messages.add(
-            ChatMessage(
-                text = "Hello ${userName.ifBlank { "Boss" }}! I'm ${selectedPersona.name}. How can I help you today?",
-                isUser = false
+    LaunchedEffect(selectedPersona, userName) {
+
+        if (messages.isEmpty()) {
+
+            messages.add(
+                ChatMessage(
+                    text = "Hello ${userName.ifBlank { "Boss" }}! I'm ${selectedPersona.name}. How can I help you today?",
+                    isUser = false
+                )
             )
-        )
+
+            saveChatHistory(
+                context,
+                selectedPersona,
+                messages
+            )
+        }
     }
 
+    // AUTO SCROLL
+
     LaunchedEffect(messages.size, isSending) {
+
         val lastIndex = messages.size +
             if (isSending) 0 else -1
 
@@ -83,7 +182,10 @@ fun ChatScreen(
         }
     }
 
+    // SEND MESSAGE
+
     fun sendMessage() {
+
         val userMessage = message.trim()
 
         if (userMessage.isEmpty() || isSending) {
@@ -97,11 +199,19 @@ fun ChatScreen(
             )
         )
 
+        saveChatHistory(
+            context,
+            selectedPersona,
+            messages
+        )
+
         message = ""
         isSending = true
 
         scope.launch {
+
             try {
+
                 val aiReply = AIService.generateReply(
                     context = context,
                     message = userMessage,
@@ -115,6 +225,12 @@ fun ChatScreen(
                     )
                 )
 
+                saveChatHistory(
+                    context,
+                    selectedPersona,
+                    messages
+                )
+
             } catch (error: Exception) {
 
                 val errorMessage = error.message
@@ -125,6 +241,12 @@ fun ChatScreen(
                         text = "Error: $errorMessage",
                         isUser = false
                     )
+                )
+
+                saveChatHistory(
+                    context,
+                    selectedPersona,
+                    messages
                 )
 
             } finally {
@@ -149,6 +271,7 @@ fun ChatScreen(
                     vertical = 15.dp
                 )
         ) {
+
             Text(
                 text = "${selectedPersona.name} CHAT",
                 color = ChatGold,
@@ -193,12 +316,14 @@ fun ChatScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+
             items(messages) { chatMessage ->
 
                 AnimatedVisibility(
                     visible = true,
                     enter = fadeIn()
                 ) {
+
                     ChatBubble(
                         text = chatMessage.text,
                         isUser = chatMessage.isUser,
@@ -209,6 +334,7 @@ fun ChatScreen(
             }
 
             if (isSending) {
+
                 item {
                     ChatBubble(
                         text = "Thinking...",
@@ -251,6 +377,7 @@ fun ChatScreen(
                     ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+
                 BasicTextField(
                     value = message,
                     onValueChange = {
@@ -268,7 +395,9 @@ fun ChatScreen(
                     decorationBox = { innerTextField ->
 
                         Box {
+
                             if (message.isEmpty()) {
+
                                 Text(
                                     text = "Type your message...",
                                     color = Color.Gray,
@@ -303,6 +432,7 @@ fun ChatScreen(
                     )
                 )
             ) {
+
                 Text(
                     text = "➤",
                     fontSize = 23.sp,
@@ -322,6 +452,7 @@ private fun ChatBubble(
     themeColor: Color,
     personaName: String
 ) {
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) {
@@ -330,6 +461,7 @@ private fun ChatBubble(
             Arrangement.Start
         }
     ) {
+
         Column(
             modifier = Modifier.widthIn(max = 300.dp),
             horizontalAlignment = if (isUser) {
@@ -380,6 +512,7 @@ private fun ChatBubble(
                     )
                 )
             ) {
+
                 Text(
                     text = text,
                     color = Color.White,
