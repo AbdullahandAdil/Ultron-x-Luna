@@ -2,7 +2,6 @@
 package com.ultone.assistant.data
 
 import android.content.Context
-import com.ultone.assistant.data.Persona
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -46,25 +45,55 @@ object AIService {
             )
         }
 
-        val provider = AIProviderPreferences.getProvider(context)
+        val appContext = context.applicationContext
 
-        val apiKey = AIProviderPreferences.getActiveApiKey(context)
-            ?: throw IllegalStateException(
-                "API Key not found. Please add your API Key in settings."
-            )
+        val apiKey = AIProviderPreferences
+            .getActiveApiKey(appContext)
+            ?.trim()
 
-        if (apiKey.isBlank()) {
-            throw IllegalStateException(
-                "API Key is empty. Please add a valid API Key."
-            )
+        // LOCAL AI FALLBACK
+
+        if (apiKey.isNullOrEmpty()) {
+
+            val localAiEngine =
+                LocalAiEngine.getInstance(appContext)
+
+            if (!localAiEngine.isReady) {
+                throw IllegalStateException(
+                    "API Key not found and Local AI model is not loaded. Please load Gemma model in Settings or add an API Key."
+                )
+            }
+
+            return@withContext localAiEngine
+                .sendMessage(message)
+                .getOrElse { error ->
+                    throw IOException(
+                        "Local AI failed: ${error.message}",
+                        error
+                    )
+                }
         }
 
+        // CLOUD AI
+
+        val provider =
+            AIProviderPreferences.getProvider(appContext)
+
         when (provider) {
+
             AIProvider.GEMINI ->
-                generateGeminiReply(apiKey, message, persona)
+                generateGeminiReply(
+                    apiKey,
+                    message,
+                    persona
+                )
 
             AIProvider.OPENAI ->
-                generateOpenAIReply(apiKey, message, persona)
+                generateOpenAIReply(
+                    apiKey,
+                    message,
+                    persona
+                )
         }
     }
 
@@ -102,7 +131,8 @@ object AIService {
         persona: Persona
     ): String {
 
-        val systemInstruction = getSystemInstruction(persona)
+        val systemInstruction =
+            getSystemInstruction(persona)
 
         val contents = JSONArray().put(
             JSONObject()
@@ -151,10 +181,11 @@ object AIService {
 
         return executeRequest(request) { response ->
 
-            val candidates = response.optJSONArray("candidates")
-                ?: throw IOException(
-                    "Gemini returned no response."
-                )
+            val candidates =
+                response.optJSONArray("candidates")
+                    ?: throw IOException(
+                        "Gemini returned no response."
+                    )
 
             if (candidates.length() == 0) {
                 throw IOException(
@@ -177,6 +208,7 @@ object AIService {
             val result = StringBuilder()
 
             for (i in 0 until parts.length()) {
+
                 val text = parts
                     .optJSONObject(i)
                     ?.optString("text", "")
@@ -223,10 +255,11 @@ object AIService {
 
         return executeRequest(request) { response ->
 
-            val output = response.optJSONArray("output")
-                ?: throw IOException(
-                    "OpenAI returned no output."
-                )
+            val output =
+                response.optJSONArray("output")
+                    ?: throw IOException(
+                        "OpenAI returned no output."
+                    )
 
             val result = StringBuilder()
 
@@ -239,15 +272,19 @@ object AIService {
                     continue
                 }
 
-                val content = item.optJSONArray("content")
-                    ?: continue
+                val content =
+                    item.optJSONArray("content")
+                        ?: continue
 
                 for (j in 0 until content.length()) {
 
-                    val part = content.optJSONObject(j)
-                        ?: continue
+                    val part =
+                        content.optJSONObject(j)
+                            ?: continue
 
-                    if (part.optString("type") == "output_text") {
+                    if (
+                        part.optString("type") == "output_text"
+                    ) {
                         result.append(
                             part.optString("text", "")
                         )
@@ -268,16 +305,20 @@ object AIService {
 
         client.newCall(request).execute().use { response ->
 
-            val responseText = response.body?.string().orEmpty()
+            val responseText =
+                response.body?.string().orEmpty()
 
             if (!response.isSuccessful) {
 
                 val errorMessage = try {
-                    val errorJson = JSONObject(responseText)
+                    val errorJson =
+                        JSONObject(responseText)
+
                     errorJson
                         .optJSONObject("error")
                         ?.optString("message")
                         ?.takeIf { it.isNotBlank() }
+
                 } catch (_: Exception) {
                     null
                 }
@@ -294,7 +335,8 @@ object AIService {
                 )
             }
 
-            val jsonResponse = JSONObject(responseText)
+            val jsonResponse =
+                JSONObject(responseText)
 
             return parseResponse(jsonResponse)
         }
