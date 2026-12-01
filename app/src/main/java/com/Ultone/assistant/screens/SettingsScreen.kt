@@ -51,9 +51,7 @@ fun SettingsScreen(
         ModelImportManager(context)
     }
 
-    val localAiEngine = remember(context) 
-  {
-    
+    val localAiEngine = remember(context) {
         LocalAiEngine.getInstance(context)
     }
 
@@ -80,7 +78,7 @@ fun SettingsScreen(
     var modelLoaded by remember {
         mutableStateOf(false)
     }
-  
+
     var modelBusy by remember {
         mutableStateOf(false)
     }
@@ -93,7 +91,9 @@ fun SettingsScreen(
         mutableStateOf("")
     }
 
-    val modelFileName = "gemma3-1b-it-int4.litertlm"
+    val modelFileName = modelImportManager
+        .getImportedModel()
+        .name
 
     val languages = listOf(
         "Auto",
@@ -102,6 +102,8 @@ fun SettingsScreen(
         "Urdu",
         "Arabic"
     )
+
+    // MODEL FILE PICKER
 
     val modelPicker =
         rememberLauncherForActivityResult(
@@ -113,17 +115,20 @@ fun SettingsScreen(
                 scope.launch {
 
                     modelBusy = true
-                    modelMessage = "Importing model..."
+                    modelMessage = "Importing Gemma 4 E2B model..."
 
                     val result =
                         modelImportManager.importModel(uri)
 
                     result.fold(
                         onSuccess = {
-                            modelImported = true
+                            modelImported =
+                                modelImportManager.isModelImported()
+
                             modelLoaded = false
+
                             modelMessage =
-                                "Gemma model imported successfully."
+                                "Gemma 4 E2B imported successfully."
                         },
                         onFailure = {
                             modelMessage =
@@ -141,7 +146,10 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(SettingsDark)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 20.dp)
+            .padding(
+                horizontal = 18.dp,
+                vertical = 20.dp
+            )
     ) {
 
         // HEADER
@@ -172,10 +180,12 @@ fun SettingsScreen(
             title = "Active Assistant",
             description = "Choose which commander controls your assistant"
         ) {
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+
                 PersonaButton(
                     name = "ULTRON",
                     selected = selectedPersona == Persona.ULTRON,
@@ -203,7 +213,9 @@ fun SettingsScreen(
                 else
                     "LUNA • Friendly Mode",
                 color = if (selectedPersona == Persona.ULTRON)
-                    SettingsCyan else SettingsPurple,
+                    SettingsCyan
+                else
+                    SettingsPurple,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -217,11 +229,13 @@ fun SettingsScreen(
             title = "Voice Assistant",
             description = "Enable or disable voice interaction"
         ) {
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+
                 Text(
                     text = if (voiceEnabled)
                         "Voice Enabled"
@@ -235,7 +249,10 @@ fun SettingsScreen(
                     checked = voiceEnabled,
                     onCheckedChange = {
                         voiceEnabled = it
-                        AppPreferences.saveVoiceEnabled(context, it)
+                        AppPreferences.saveVoiceEnabled(
+                            context,
+                            it
+                        )
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = SettingsDark,
@@ -249,14 +266,22 @@ fun SettingsScreen(
             title = "Voice Personality",
             description = "Choose the preferred voice style"
         ) {
+
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("Automatic", "Deep", "Soft").forEach { option ->
+
+                listOf(
+                    "Automatic",
+                    "Deep",
+                    "Soft"
+                ).forEach { option ->
+
                     FilterChip(
                         selected = voicePersonality == option,
                         onClick = {
                             voicePersonality = option
+
                             AppPreferences.saveVoicePersonality(
                                 context,
                                 option
@@ -286,14 +311,19 @@ fun SettingsScreen(
             title = "App Language",
             description = "Select your preferred language"
         ) {
+
             Box {
+
                 OutlinedButton(
-                    onClick = { languageExpanded = true },
+                    onClick = {
+                        languageExpanded = true
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = SettingsGold
                     )
                 ) {
+
                     Text(
                         text = "$language     ▼",
                         fontSize = 13.sp
@@ -307,7 +337,9 @@ fun SettingsScreen(
                     },
                     modifier = Modifier.background(SettingsCard)
                 ) {
+
                     languages.forEach { option ->
+
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -316,6 +348,7 @@ fun SettingsScreen(
                                 )
                             },
                             onClick = {
+
                                 language = option
 
                                 AppPreferences.saveLanguage(
@@ -347,11 +380,13 @@ fun SettingsScreen(
             title = "Dark Theme",
             description = "Futuristic dark interface with gold accents"
         ) {
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
+
                 Text(
                     text = "Currently Active",
                     color = SettingsGold,
@@ -376,6 +411,7 @@ fun SettingsScreen(
             title = "Your Privacy",
             description = "You stay in control of your assistant"
         ) {
+
             SettingsInfoRow(
                 "●",
                 "Permission Control",
@@ -407,6 +443,7 @@ fun SettingsScreen(
             title = "Device Analysis",
             description = "Check whether your phone can support Local AI"
         ) {
+
             SettingsInfoRow(
                 "R",
                 "Total RAM",
@@ -451,6 +488,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             val statusColor = when (deviceInfo.readiness) {
+
                 LocalAiReadiness.READY ->
                     Color(0xFF54D68B)
 
@@ -463,6 +501,7 @@ fun SettingsScreen(
 
             Text(
                 text = when (deviceInfo.readiness) {
+
                     LocalAiReadiness.READY ->
                         "LOCAL AI: POTENTIALLY READY"
 
@@ -486,19 +525,20 @@ fun SettingsScreen(
             )
         }
 
+        
         // LOCAL AI MODEL MANAGER
 
         SettingsHeading("LOCAL AI MODEL MANAGER")
 
         SettingsCard(
-            title = "Gemma 3 1B IT",
+            title = "Gemma 4 E2B IT",
             description = "Manage your downloaded Local AI model"
         ) {
 
             SettingsInfoRow(
                 "AI",
                 "Model",
-                "Gemma 3 1B IT INT4"
+                "Gemma 4 E2B IT"
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -536,6 +576,7 @@ fun SettingsScreen(
             )
 
             if (modelLoaded) {
+
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
@@ -561,11 +602,12 @@ fun SettingsScreen(
                     contentColor = SettingsDark
                 )
             ) {
+
                 Text(
                     text = if (modelImported)
                         "REPLACE MODEL"
                     else
-                        "IMPORT GEMMA MODEL",
+                        "IMPORT GEMMA 4 E2B",
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -581,7 +623,7 @@ fun SettingsScreen(
                     scope.launch {
 
                         modelBusy = true
-                        modelMessage = "Loading Local AI model..."
+                        modelMessage = "Loading Gemma 4 E2B..."
 
                         val result =
                             localAiEngine.loadModel(
@@ -589,11 +631,13 @@ fun SettingsScreen(
                             )
 
                         result.fold(
+
                             onSuccess = {
                                 modelLoaded = true
                                 modelMessage =
-                                    "Local AI model loaded successfully."
+                                    "Gemma 4 E2B loaded successfully."
                             },
+
                             onFailure = {
                                 modelLoaded = false
                                 modelMessage =
@@ -610,6 +654,7 @@ fun SettingsScreen(
                     contentColor = SettingsCyan
                 )
             ) {
+
                 Text("LOAD LOCAL AI MODEL")
             }
 
@@ -625,10 +670,12 @@ fun SettingsScreen(
                     contentColor = Color(0xFFFF6B6B)
                 )
             ) {
+
                 Text("DELETE MODEL")
             }
 
             if (modelBusy) {
+
                 Spacer(modifier = Modifier.height(14.dp))
 
                 LinearProgressIndicator(
@@ -639,6 +686,7 @@ fun SettingsScreen(
             }
 
             if (modelMessage.isNotBlank()) {
+
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
@@ -660,12 +708,13 @@ fun SettingsScreen(
         // DELETE CONFIRMATION
 
         if (showDeleteDialog) {
+
             AlertDialog(
                 onDismissRequest = {
                     showDeleteDialog = false
                 },
                 title = {
-                    Text("Delete Gemma Model?")
+                    Text("Delete Gemma 4 E2B Model?")
                 },
                 text = {
                     Text(
@@ -673,6 +722,7 @@ fun SettingsScreen(
                     )
                 },
                 confirmButton = {
+
                     TextButton(
                         onClick = {
 
@@ -683,10 +733,11 @@ fun SettingsScreen(
                                 modelBusy = true
 
                                 try {
+
                                     localAiEngine.close()
 
                                     val deleted =
-                                      modelImportManager.deleteModel()
+                                        modelImportManager.deleteModel()
 
                                     modelImported =
                                         modelImportManager.isModelImported()
@@ -695,12 +746,13 @@ fun SettingsScreen(
 
                                     modelMessage =
                                         if (deleted) {
-                                            "Model deleted."
+                                            "Gemma 4 E2B model deleted."
                                         } else {
                                             "Could not delete model."
                                         }
 
                                 } catch (e: Exception) {
+
                                     modelMessage =
                                         "Delete failed: ${e.message}"
                                 }
@@ -709,6 +761,7 @@ fun SettingsScreen(
                             }
                         }
                     ) {
+
                         Text(
                             "DELETE",
                             color = Color(0xFFFF6B6B)
@@ -716,6 +769,7 @@ fun SettingsScreen(
                     }
                 },
                 dismissButton = {
+
                     TextButton(
                         onClick = {
                             showDeleteDialog = false
@@ -744,6 +798,7 @@ fun SettingsScreen(
             title = "ULTRON x LUNA",
             description = "Your personal AI assistant"
         ) {
+
             SettingsInfoRow(
                 "V",
                 "Version",
@@ -775,7 +830,9 @@ fun SettingsScreen(
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 2.sp,
-            modifier = Modifier.align(Alignment.CenterHorizontally)
+            modifier = Modifier.align(
+                Alignment.CenterHorizontally
+            )
         )
 
         Spacer(modifier = Modifier.height(15.dp))
@@ -786,6 +843,7 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsHeading(title: String) {
+
     Text(
         text = title,
         color = SettingsGold,
@@ -807,6 +865,7 @@ private fun SettingsCard(
     description: String,
     content: @Composable ColumnScope.() -> Unit
 ) {
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -822,6 +881,7 @@ private fun SettingsCard(
             )
             .padding(15.dp)
     ) {
+
         Text(
             text = title,
             color = SettingsText,
@@ -853,6 +913,7 @@ private fun PersonaButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+
     OutlinedButton(
         onClick = onClick,
         modifier = modifier.height(46.dp),
@@ -869,8 +930,12 @@ private fun PersonaButton(
             if (selected) color else SettingsBorder
         )
     ) {
+
         Text(
-            text = if (selected) "✓ $name" else name,
+            text = if (selected)
+                "✓ $name"
+            else
+                name,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold
         )
@@ -885,10 +950,12 @@ private fun SettingsInfoRow(
     title: String,
     description: String
 ) {
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top
     ) {
+
         Box(
             modifier = Modifier
                 .size(28.dp)
@@ -898,6 +965,7 @@ private fun SettingsInfoRow(
                 ),
             contentAlignment = Alignment.Center
         ) {
+
             Text(
                 text = symbol,
                 color = SettingsGold,
@@ -911,6 +979,7 @@ private fun SettingsInfoRow(
         Column(
             modifier = Modifier.weight(1f)
         ) {
+
             Text(
                 text = title,
                 color = SettingsText,
