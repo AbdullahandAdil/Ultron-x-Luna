@@ -35,7 +35,6 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
 
-    // Load saved settings
     var language by remember {
         mutableStateOf(AppPreferences.getLanguage(context))
     }
@@ -327,32 +326,7 @@ fun SettingsScreen(
 
         SettingsHeading("API CONFIGURATION")
 
-        SettingsCard(
-            title = "AI Provider Settings",
-            description = "Connect your own AI API keys"
-        ) {
-            SettingsInfoRow(
-                "G",
-                "Google Gemini",
-                "API configuration will be added later"
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            SettingsInfoRow(
-                "AI",
-                "OpenAI",
-                "API configuration will be added later"
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = "Your API keys will need secure storage. Never share them with anyone.",
-                color = SettingsMuted,
-                fontSize = 11.sp
-            )
-        }
+        AIProviderSettings()
 
         // ABOUT
 
