@@ -2,6 +2,7 @@
 package com.ultone.assistant.data
 
 import android.content.Context
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -24,6 +25,8 @@ object AIService {
     private const val OPENAI_URL =
         "https://api.openai.com/v1/responses"
 
+    private const val MAX_IMAGE_SIZE = 15 * 1024 * 1024
+
     private val jsonMediaType =
         "application/json; charset=utf-8".toMediaType()
 
@@ -36,24 +39,57 @@ object AIService {
     suspend fun generateReply(
         context: Context,
         message: String,
-        persona: Persona
+        persona: Persona,
+        imageBytes: ByteArray? = null,
+        imageMimeType: String = "image/jpeg"
     ): String = withContext(Dispatchers.IO) {
 
-        if (message.isBlank()) {
+        if (message.isBlank() && imageBytes == null) {
             throw IllegalArgumentException(
-                "Message cannot be empty"
+                "Message or image is required."
             )
         }
 
         val appContext = context.applicationContext
 
+        if (imageBytes != null) {
+            if (imageBytes.isEmpty()) {
+                throw IllegalArgumentException("Image is empty.")
+            }
+
+            if (imageBytes.size > MAX_IMAGE_SIZE) {
+                throw IllegalArgumentException(
+                    "Image is too large. Maximum size is 15 MB."
+                )
+            }
+
+            val allowedTypes = setOf(
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+                "image/gif"
+            )
+
+            if (imageMimeType !in allowedTypes) {
+                throw IllegalArgumentException(
+                    "Unsupported image format."
+                )
+            }
+        }
+
         val apiKey = AIProviderPreferences
             .getActiveApiKey(appContext)
             ?.trim()
 
-        // LOCAL AI FALLBACK
+        // LOCAL AI
 
         if (apiKey.isNullOrEmpty()) {
+
+            if (imageBytes != null) {
+                throw UnsupportedOperationException(
+                    "Image understanding is not enabled in Local Gemma mode yet. Please select Gemini or OpenAI API."
+                )
+            }
 
             val localAiEngine =
                 LocalAiEngine.getInstance(appContext)
@@ -85,14 +121,18 @@ object AIService {
                 generateGeminiReply(
                     apiKey,
                     message,
-                    persona
+                    persona,
+                    imageBytes,
+                    imageMimeType
                 )
 
             AIProvider.OPENAI ->
                 generateOpenAIReply(
                     apiKey,
                     message,
-                    persona
+                    persona,
+                    imageBytes,
+                    imageMimeType
                 )
         }
     }
@@ -110,7 +150,7 @@ object AIService {
                 Give accurate, useful and clear answers.
                 Speak naturally and professionally.
                 The user's preferred name is Boss.
-                Adapt to the language used by the user.
+                Adapt to the language and script used by the user.
             """.trimIndent()
 
             Persona.LUNA -> """
@@ -120,32 +160,49 @@ object AIService {
                 Give accurate, useful and clear answers.
                 Speak naturally and warmly.
                 The user's preferred name is Boss.
-                Adapt to the language used by the user.
+                Adapt to the language and script used by the user.
             """.trimIndent()
         }
     }
 
+    // GEMINI IMAGE + TEXT SUPPORT
+
     private fun generateGeminiReply(
         apiKey: String,
         message: String,
-        persona: Persona
+        persona: Persona,
+        imageBytes: ByteArray?,
+        imageMimeType: String
     ): String {
 
-        val systemInstruction =
-            getSystemInstruction(persona)
+        val parts = JSONArray()
+
+        if (message.isNotBlank()) {
+            parts.put(
+                JSONObject().put("text", message)
+            )
+        }
+
+        if (imageBytes != null) {
+            val encodedImage = Base64.encodeToString(
+                imageBytes,
+                Base64.NO_WRAP
+            )
+
+            parts.put(
+                JSONObject().put(
+                    "inline_data",
+                    JSONObject()
+                        .put("mime_type", imageMimeType)
+                        .put("data", encodedImage)
+                )
+            )
+        }
 
         val contents = JSONArray().put(
             JSONObject()
                 .put("role", "user")
-                .put(
-                    "parts",
-                    JSONArray().put(
-                        JSONObject().put(
-                            "text",
-                            message
-                        )
-                    )
-                )
+                .put("parts", parts)
         )
 
         val requestBody = JSONObject()
@@ -156,7 +213,7 @@ object AIService {
                     JSONArray().put(
                         JSONObject().put(
                             "text",
-                            systemInstruction
+                            getSystemInstruction(persona)
                         )
                     )
                 )
@@ -200,16 +257,17 @@ object AIService {
                     "Invalid Gemini response."
                 )
 
-            val parts = content.optJSONArray("parts")
-                ?: throw IOException(
-                    "Gemini response contains no text."
-                )
+            val responseParts =
+                content.optJSONArray("parts")
+                    ?: throw IOException(
+                        "Gemini response contains no text."
+                    )
 
             val result = StringBuilder()
 
-            for (i in 0 until parts.length()) {
+            for (i in 0 until responseParts.length()) {
 
-                val text = parts
+                val text = responseParts
                     .optJSONObject(i)
                     ?.optString("text", "")
                     .orEmpty()
@@ -225,11 +283,48 @@ object AIService {
         }
     }
 
+    // OPENAI IMAGE + TEXT SUPPORT
+
     private fun generateOpenAIReply(
         apiKey: String,
         message: String,
-        persona: Persona
+        persona: Persona,
+        imageBytes: ByteArray?,
+        imageMimeType: String
     ): String {
+
+        val inputContent = JSONArray()
+
+        if (message.isNotBlank()) {
+            inputContent.put(
+                JSONObject()
+                    .put("type", "input_text")
+                    .put("text", message)
+            )
+        }
+
+        if (imageBytes != null) {
+
+            val encodedImage = Base64.encodeToString(
+                imageBytes,
+                Base64.NO_WRAP
+            )
+
+            val imageDataUrl =
+                "data:$imageMimeType;base64,$encodedImage"
+
+            inputContent.put(
+                JSONObject()
+                    .put("type", "input_image")
+                    .put("image_url", imageDataUrl)
+            )
+        }
+
+        val input = JSONArray().put(
+            JSONObject()
+                .put("role", "user")
+                .put("content", inputContent)
+        )
 
         val requestBody = JSONObject()
             .put("model", OPENAI_MODEL)
@@ -237,7 +332,7 @@ object AIService {
                 "instructions",
                 getSystemInstruction(persona)
             )
-            .put("input", message)
+            .put("input", input)
             .put("max_output_tokens", 2048)
 
         val request = Request.Builder()
@@ -297,6 +392,8 @@ object AIService {
             }
         }
     }
+
+    // COMMON API REQUEST HANDLER
 
     private fun <T> executeRequest(
         request: Request,
