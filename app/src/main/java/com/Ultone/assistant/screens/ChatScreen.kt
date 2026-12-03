@@ -1,6 +1,16 @@
 
 package com.ultone.assistant.screens
 
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
@@ -18,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +39,8 @@ import com.ultone.assistant.data.Persona
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.Locale
 
 private val ChatGold = Color(0xFFD9AE50)
 private val ChatDark = Color(0xFF080B14)
@@ -41,7 +54,7 @@ private data class ChatMessage(
 // SAVE CHAT HISTORY
 
 private fun saveChatHistory(
-    context: android.content.Context,
+    context: Context,
     persona: Persona,
     messages: List<ChatMessage>
 ) {
@@ -49,7 +62,6 @@ private fun saveChatHistory(
         val jsonArray = JSONArray()
 
         messages.forEach { chatMessage ->
-
             jsonArray.put(
                 JSONObject()
                     .put("text", chatMessage.text)
@@ -59,7 +71,7 @@ private fun saveChatHistory(
 
         context.getSharedPreferences(
             "ultone_chat_history",
-            android.content.Context.MODE_PRIVATE
+            Context.MODE_PRIVATE
         ).edit()
             .putString(
                 "chat_${persona.name}",
@@ -75,26 +87,23 @@ private fun saveChatHistory(
 // LOAD CHAT HISTORY
 
 private fun loadChatHistory(
-    context: android.content.Context,
+    context: Context,
     persona: Persona
 ): List<ChatMessage> {
 
     return try {
-
         val savedData = context.getSharedPreferences(
             "ultone_chat_history",
-            android.content.Context.MODE_PRIVATE
+            Context.MODE_PRIVATE
         ).getString("chat_${persona.name}", null)
 
         if (savedData.isNullOrBlank()) {
             emptyList()
         } else {
-
             val jsonArray = JSONArray(savedData)
             val result = mutableListOf<ChatMessage>()
 
             for (i in 0 until jsonArray.length()) {
-
                 val item = jsonArray.getJSONObject(i)
 
                 result.add(
@@ -133,28 +142,157 @@ fun ChatScreen(
         mutableStateOf(false)
     }
 
-    // LOAD SAVED HISTORY
+    var selectedImageBytes by remember {
+        mutableStateOf<ByteArray?>(null)
+    }
+
+    var selectedImageMime by remember {
+        mutableStateOf("image/jpeg")
+    }
+
+    var selectedImageBitmap by remember {
+        mutableStateOf<Bitmap?>(null)
+    }
 
     val messages = remember(context, selectedPersona) {
         mutableStateListOf<ChatMessage>().apply {
-            addAll(
-                loadChatHistory(
-                    context,
-                    selectedPersona
-                )
-            )
+            addAll(loadChatHistory(context, selectedPersona))
         }
     }
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    // ADD GREETING ONLY FOR NEW CHAT
+    // LOAD IMAGE FROM GALLERY
+
+    val galleryLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.PickVisualMedia()
+        ) { uri ->
+
+            if (uri != null) {
+                try {
+                    val mime = context.contentResolver
+                        .getType(uri) ?: "image/jpeg"
+
+                    val allowedTypes = setOf(
+                        "image/jpeg",
+                        "image/png",
+                        "image/webp",
+                        "image/gif"
+                    )
+
+                    if (mime !in allowedTypes) {
+                        Toast.makeText(
+                            context,
+                            "Unsupported image format",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        val bytes = context.contentResolver
+                            .openInputStream(uri)
+                            ?.use { it.readBytes() }
+
+                        if (bytes == null || bytes.isEmpty()) {
+                            throw Exception("Unable to read image")
+                        }
+
+                        if (bytes.size > 15 * 1024 * 1024) {
+                            throw Exception(
+                                "Image must be smaller than 15 MB"
+                            )
+                        }
+
+                        val bitmap = BitmapFactory.decodeByteArray(
+                            bytes,
+                            0,
+                            bytes.size
+                        ) ?: throw Exception("Invalid image")
+
+                        selectedImageBytes = bytes
+                        selectedImageMime = mime
+                        selectedImageBitmap = bitmap
+                    }
+
+                } catch (error: Exception) {
+                    Toast.makeText(
+                        context,
+                        error.message ?: "Image selection failed",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+
+    // CAMERA
+
+    val cameraLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.TakePicturePreview()
+        ) { bitmap ->
+
+            if (bitmap != null) {
+                try {
+                    val output = ByteArrayOutputStream()
+
+                    bitmap.compress(
+                        Bitmap.CompressFormat.JPEG,
+                        90,
+                        output
+                    )
+
+                    val bytes = output.toByteArray()
+
+                    if (bytes.size > 15 * 1024 * 1024) {
+                        throw Exception(
+                            "Image must be smaller than 15 MB"
+                        )
+                    }
+
+                    selectedImageBytes = bytes
+                    selectedImageMime = "image/jpeg"
+                    selectedImageBitmap = bitmap
+
+                } catch (error: Exception) {
+                    Toast.makeText(
+                        context,
+                        error.message ?: "Camera image failed",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+
+    // VOICE INPUT
+
+    val voiceLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+
+            if (result.resultCode == android.app.Activity.RESULT_OK) {
+
+                val spokenText = result.data
+                    ?.getStringArrayListExtra(
+                        RecognizerIntent.EXTRA_RESULTS
+                    )
+                    ?.firstOrNull()
+
+                if (!spokenText.isNullOrBlank()) {
+                    message = if (message.isBlank()) {
+                        spokenText
+                    } else {
+                        "$message $spokenText"
+                    }
+                }
+            }
+        }
+
+    // GREETING
 
     LaunchedEffect(selectedPersona, userName) {
 
         if (messages.isEmpty()) {
-
             messages.add(
                 ChatMessage(
                     text = "Hello ${userName.ifBlank { "Boss" }}! I'm ${selectedPersona.name}. How can I help you today?",
@@ -162,18 +300,13 @@ fun ChatScreen(
                 )
             )
 
-            saveChatHistory(
-                context,
-                selectedPersona,
-                messages
-            )
+            saveChatHistory(context, selectedPersona, messages)
         }
     }
 
     // AUTO SCROLL
 
     LaunchedEffect(messages.size, isSending) {
-
         val lastIndex = messages.size +
             if (isSending) 0 else -1
 
@@ -187,35 +320,50 @@ fun ChatScreen(
     fun sendMessage() {
 
         val userMessage = message.trim()
+        val imageToSend = selectedImageBytes
+        val mimeToSend = selectedImageMime
 
-        if (userMessage.isEmpty() || isSending) {
+        if (
+            (userMessage.isEmpty() && imageToSend == null) ||
+            isSending
+        ) {
             return
+        }
+
+        val displayMessage = buildString {
+            if (userMessage.isNotBlank()) {
+                append(userMessage)
+            }
+
+            if (imageToSend != null) {
+                if (isNotEmpty()) append("\n\n")
+                append("📷 Image attached")
+            }
         }
 
         messages.add(
             ChatMessage(
-                text = userMessage,
+                text = displayMessage,
                 isUser = true
             )
         )
 
-        saveChatHistory(
-            context,
-            selectedPersona,
-            messages
-        )
+        saveChatHistory(context, selectedPersona, messages)
 
         message = ""
+        selectedImageBytes = null
+        selectedImageBitmap = null
         isSending = true
 
         scope.launch {
-
             try {
 
                 val aiReply = AIService.generateReply(
                     context = context,
                     message = userMessage,
-                    persona = selectedPersona
+                    persona = selectedPersona,
+                    imageBytes = imageToSend,
+                    imageMimeType = mimeToSend
                 )
 
                 messages.add(
@@ -225,11 +373,7 @@ fun ChatScreen(
                     )
                 )
 
-                saveChatHistory(
-                    context,
-                    selectedPersona,
-                    messages
-                )
+                saveChatHistory(context, selectedPersona, messages)
 
             } catch (error: Exception) {
 
@@ -243,11 +387,7 @@ fun ChatScreen(
                     )
                 )
 
-                saveChatHistory(
-                    context,
-                    selectedPersona,
-                    messages
-                )
+                saveChatHistory(context, selectedPersona, messages)
 
             } finally {
                 isSending = false
@@ -271,7 +411,6 @@ fun ChatScreen(
                     vertical = 15.dp
                 )
         ) {
-
             Text(
                 text = "${selectedPersona.name} CHAT",
                 color = ChatGold,
@@ -291,8 +430,6 @@ fun ChatScreen(
                 fontSize = 12.sp
             )
         }
-
-        // HEADER DIVIDER
 
         Box(
             modifier = Modifier
@@ -316,14 +453,12 @@ fun ChatScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-
             items(messages) { chatMessage ->
 
                 AnimatedVisibility(
                     visible = true,
                     enter = fadeIn()
                 ) {
-
                     ChatBubble(
                         text = chatMessage.text,
                         isUser = chatMessage.isUser,
@@ -334,7 +469,6 @@ fun ChatScreen(
             }
 
             if (isSending) {
-
                 item {
                     ChatBubble(
                         text = "Thinking...",
@@ -346,6 +480,164 @@ fun ChatScreen(
             }
         }
 
+        // IMAGE PREVIEW
+
+        AnimatedVisibility(
+            visible = selectedImageBitmap != null
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 5.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(ChatCard)
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+
+                selectedImageBitmap?.let { bitmap ->
+                    androidx.compose.foundation.Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "Selected image",
+                        modifier = Modifier
+                            .size(65.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Image attached",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+
+                    Text(
+                        text = "Ready to send",
+                        color = Color.Gray,
+                        fontSize = 11.sp
+                    )
+                }
+
+                TextButton(
+                    onClick = {
+                        selectedImageBytes = null
+                        selectedImageBitmap = null
+                    }
+                ) {
+                    Text(
+                        text = "Remove",
+                        color = Color(0xFFFF6B6B)
+                    )
+                }
+            }
+        }
+
+        // ATTACHMENT BUTTONS
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = 18.dp,
+                    vertical = 5.dp
+                ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+
+            OutlinedButton(
+                onClick = {
+                    galleryLauncher.launch(
+                        PickVisualMediaRequest(
+                            ActivityResultContracts.PickVisualMedia.ImageOnly
+                        )
+                    )
+                },
+                enabled = !isSending,
+                shape = RoundedCornerShape(20.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    themeColor.copy(alpha = 0.5f)
+                ),
+                contentPadding = PaddingValues(
+                    horizontal = 13.dp,
+                    vertical = 7.dp
+                )
+            ) {
+                Text("🖼 Gallery", fontSize = 12.sp)
+            }
+
+            OutlinedButton(
+                onClick = {
+                    cameraLauncher.launch(null)
+                },
+                enabled = !isSending,
+                shape = RoundedCornerShape(20.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    themeColor.copy(alpha = 0.5f)
+                ),
+                contentPadding = PaddingValues(
+                    horizontal = 13.dp,
+                    vertical = 7.dp
+                )
+            ) {
+                Text("📷 Camera", fontSize = 12.sp)
+            }
+
+            OutlinedButton(
+                onClick = {
+                    try {
+                        val intent = Intent(
+                            RecognizerIntent.ACTION_RECOGNIZE_SPEECH
+                        ).apply {
+                            putExtra(
+                                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                            )
+
+                            putExtra(
+                                RecognizerIntent.EXTRA_LANGUAGE,
+                                Locale.getDefault().toLanguageTag()
+                            )
+
+                            putExtra(
+                                RecognizerIntent.EXTRA_PROMPT,
+                                "Speak your message"
+                            )
+                        }
+
+                        voiceLauncher.launch(intent)
+
+                    } catch (error: Exception) {
+                        Toast.makeText(
+                            context,
+                            "Voice input is not available on this device.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                },
+                enabled = !isSending,
+                shape = RoundedCornerShape(20.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    themeColor.copy(alpha = 0.5f)
+                ),
+                contentPadding = PaddingValues(
+                    horizontal = 13.dp,
+                    vertical = 7.dp
+                )
+            ) {
+                Text("🎙 Voice", fontSize = 12.sp)
+            }
+        }
+
         // MESSAGE COMPOSER
 
         Row(
@@ -353,13 +645,11 @@ fun ChatScreen(
                 .fillMaxWidth()
                 .padding(
                     horizontal = 14.dp,
-                    vertical = 12.dp
+                    vertical = 10.dp
                 ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-
-            // MESSAGE INPUT
 
             Row(
                 modifier = Modifier
@@ -395,9 +685,7 @@ fun ChatScreen(
                     decorationBox = { innerTextField ->
 
                         Box {
-
                             if (message.isEmpty()) {
-
                                 Text(
                                     text = "Type your message...",
                                     color = Color.Gray,
@@ -411,13 +699,14 @@ fun ChatScreen(
                 )
             }
 
-            // SEND BUTTON
-
             Button(
                 onClick = {
                     sendMessage()
                 },
-                enabled = message.isNotBlank() && !isSending,
+                enabled = (
+                    message.isNotBlank() ||
+                    selectedImageBytes != null
+                ) && !isSending,
                 modifier = Modifier.size(54.dp),
                 shape = CircleShape,
                 contentPadding = PaddingValues(0.dp),
@@ -432,7 +721,6 @@ fun ChatScreen(
                     )
                 )
             ) {
-
                 Text(
                     text = "➤",
                     fontSize = 23.sp,
@@ -452,7 +740,6 @@ private fun ChatBubble(
     themeColor: Color,
     personaName: String
 ) {
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) {
@@ -512,7 +799,6 @@ private fun ChatBubble(
                     )
                 )
             ) {
-
                 Text(
                     text = text,
                     color = Color.White,
