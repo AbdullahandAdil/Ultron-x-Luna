@@ -26,6 +26,7 @@ object AIService {
         "https://api.openai.com/v1/responses"
 
     private const val MAX_IMAGE_SIZE = 15 * 1024 * 1024
+    private const val MAX_RETRIES = 3
 
     private val jsonMediaType =
         "application/json; charset=utf-8".toMediaType()
@@ -53,6 +54,7 @@ object AIService {
         val appContext = context.applicationContext
 
         if (imageBytes != null) {
+
             if (imageBytes.isEmpty()) {
                 throw IllegalArgumentException("Image is empty.")
             }
@@ -112,10 +114,7 @@ object AIService {
 
         // CLOUD AI
 
-        val provider =
-            AIProviderPreferences.getProvider(appContext)
-
-        when (provider) {
+        when (AIProviderPreferences.getProvider(appContext)) {
 
             AIProvider.GEMINI ->
                 generateGeminiReply(
@@ -165,7 +164,7 @@ object AIService {
         }
     }
 
-    // GEMINI IMAGE + TEXT SUPPORT
+    // GEMINI
 
     private fun generateGeminiReply(
         apiKey: String,
@@ -184,6 +183,7 @@ object AIService {
         }
 
         if (imageBytes != null) {
+
             val encodedImage = Base64.encodeToString(
                 imageBytes,
                 Base64.NO_WRAP
@@ -283,7 +283,7 @@ object AIService {
         }
     }
 
-    // OPENAI IMAGE + TEXT SUPPORT
+    // OPENAI
 
     private fun generateOpenAIReply(
         apiKey: String,
@@ -393,49 +393,112 @@ object AIService {
         }
     }
 
-    // COMMON API REQUEST HANDLER
+    // AUTOMATIC RETRY SYSTEM
 
     private fun <T> executeRequest(
         request: Request,
         parseResponse: (JSONObject) -> T
     ): T {
 
-        client.newCall(request).execute().use { response ->
+        var lastError: IOException? = null
 
-            val responseText =
-                response.body?.string().orEmpty()
+        for (attempt in 1..MAX_RETRIES) {
 
-            if (!response.isSuccessful) {
+            try {
 
-                val errorMessage = try {
-                    val errorJson =
+                client.newCall(request).execute().use { response ->
+
+                    val responseText =
+                        response.body?.string().orEmpty()
+
+                    if (!response.isSuccessful) {
+
+                        val errorMessage = try {
+                            val errorJson =
+                                JSONObject(responseText)
+
+                            errorJson
+                                .optJSONObject("error")
+                                ?.optString("message")
+                                ?.takeIf { it.isNotBlank() }
+
+                        } catch (_: Exception) {
+                            null
+                        }
+
+                        val message = errorMessage
+                            ?: "API request failed: HTTP ${response.code}"
+
+                        val error = IOException(message)
+
+                        val retryableCodes = setOf(
+                            408, 429, 500, 502, 503, 504
+                        )
+
+                        if (
+                            response.code in retryableCodes &&
+                            attempt < MAX_RETRIES
+                        ) {
+                            lastError = error
+                            return@use
+                        }
+
+                        throw error
+                    }
+
+                    if (responseText.isBlank()) {
+                        throw IOException(
+                            "AI provider returned an empty response."
+                        )
+                    }
+
+                    return parseResponse(
                         JSONObject(responseText)
-
-                    errorJson
-                        .optJSONObject("error")
-                        ?.optString("message")
-                        ?.takeIf { it.isNotBlank() }
-
-                } catch (_: Exception) {
-                    null
+                    )
                 }
 
-                val message = errorMessage
-                    ?: "API request failed: HTTP ${response.code}"
+            } catch (error: IOException) {
 
-                throw IOException(message)
+                lastError = error
+
+                if (attempt >= MAX_RETRIES) {
+                    throw error
+                }
+
+                val retryable = error.message
+                    ?.contains("HTTP 503") == true ||
+                    error.message?.contains("HTTP 429") == true ||
+                    error.message?.contains("HTTP 500") == true ||
+                    error.message?.contains("HTTP 502") == true ||
+                    error.message?.contains("HTTP 504") == true ||
+                    error.message?.contains("HTTP 408") == true
+
+                if (!retryable) {
+                    throw error
+                }
             }
 
-            if (responseText.isBlank()) {
+            // WAIT BEFORE NEXT ATTEMPT
+
+            val delayMillis = when (attempt) {
+                1 -> 1000L
+                2 -> 2000L
+                else -> 3000L
+            }
+
+            try {
+                Thread.sleep(delayMillis)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
                 throw IOException(
-                    "AI provider returned an empty response."
+                    "Request was interrupted.",
+                    interrupted
                 )
             }
-
-            val jsonResponse =
-                JSONObject(responseText)
-
-            return parseResponse(jsonResponse)
         }
+
+        throw lastError ?: IOException(
+            "AI service is temporarily unavailable. Please try again."
+        )
     }
 }
