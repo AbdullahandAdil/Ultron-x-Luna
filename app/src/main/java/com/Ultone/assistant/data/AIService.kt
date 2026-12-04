@@ -4,7 +4,10 @@ package com.ultone.assistant.data
 import android.content.Context
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -20,30 +23,31 @@ object AIService {
     private const val OPENAI_MODEL = "gpt-5.5"
 
     private const val GEMINI_URL =
-        "https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL:generateContent"
+        "https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL:streamGenerateContent?alt=sse"
 
     private const val OPENAI_URL =
         "https://api.openai.com/v1/responses"
 
     private const val MAX_IMAGE_SIZE = 15 * 1024 * 1024
-    private const val MAX_RETRIES = 3
 
     private val jsonMediaType =
         "application/json; charset=utf-8".toMediaType()
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    suspend fun generateReply(
+    // MAIN STREAMING FUNCTION
+
+    fun streamReply(
         context: Context,
         message: String,
         persona: Persona,
         imageBytes: ByteArray? = null,
         imageMimeType: String = "image/jpeg"
-    ): String = withContext(Dispatchers.IO) {
+    ): Flow<String> = flow {
 
         if (message.isBlank() && imageBytes == null) {
             throw IllegalArgumentException(
@@ -53,37 +57,13 @@ object AIService {
 
         val appContext = context.applicationContext
 
-        if (imageBytes != null) {
-
-            if (imageBytes.isEmpty()) {
-                throw IllegalArgumentException("Image is empty.")
-            }
-
-            if (imageBytes.size > MAX_IMAGE_SIZE) {
-                throw IllegalArgumentException(
-                    "Image is too large. Maximum size is 15 MB."
-                )
-            }
-
-            val allowedTypes = setOf(
-                "image/jpeg",
-                "image/png",
-                "image/webp",
-                "image/gif"
-            )
-
-            if (imageMimeType !in allowedTypes) {
-                throw IllegalArgumentException(
-                    "Unsupported image format."
-                )
-            }
-        }
+        validateImage(imageBytes, imageMimeType)
 
         val apiKey = AIProviderPreferences
             .getActiveApiKey(appContext)
             ?.trim()
 
-        // LOCAL AI
+        // LOCAL GEMMA STREAMING
 
         if (apiKey.isNullOrEmpty()) {
 
@@ -93,31 +73,29 @@ object AIService {
                 )
             }
 
-            val localAiEngine =
+            val localEngine =
                 LocalAiEngine.getInstance(appContext)
 
-            if (!localAiEngine.isReady) {
+            if (!localEngine.isReady) {
                 throw IllegalStateException(
-                    "API Key not found and Local AI model is not loaded. Please load Gemma model in Settings or add an API Key."
+                    "API Key not found and Local AI model is not loaded."
                 )
             }
 
-            return@withContext localAiEngine
-                .sendMessage(message)
-                .getOrElse { error ->
-                    throw IOException(
-                        "Local AI failed: ${error.message}",
-                        error
-                    )
-                }
+            localEngine.streamMessage(message).collect {
+                emit(it)
+            }
+
+            return@flow
         }
 
-        // CLOUD AI
+        // CLOUD STREAMING
 
         when (AIProviderPreferences.getProvider(appContext)) {
 
-            AIProvider.GEMINI ->
-                generateGeminiReply(
+            AIProvider.GEMINI -> {
+
+                val request = createGeminiRequest(
                     apiKey,
                     message,
                     persona,
@@ -125,16 +103,91 @@ object AIService {
                     imageMimeType
                 )
 
-            AIProvider.OPENAI ->
-                generateOpenAIReply(
+                streamRequest(request) { json ->
+                    extractGeminiText(json)
+                }.collect {
+                    emit(it)
+                }
+            }
+
+            AIProvider.OPENAI -> {
+
+                val request = createOpenAIRequest(
                     apiKey,
                     message,
                     persona,
                     imageBytes,
                     imageMimeType
                 )
+
+                streamRequest(request) { json ->
+                    extractOpenAIText(json)
+                }.collect {
+                    emit(it)
+                }
+            }
+        }
+
+    }.flowOn(Dispatchers.IO)
+
+    // OLD FUNCTION COMPATIBILITY
+
+    suspend fun generateReply(
+        context: Context,
+        message: String,
+        persona: Persona,
+        imageBytes: ByteArray? = null,
+        imageMimeType: String = "image/jpeg"
+    ): String {
+
+        val result = StringBuilder()
+
+        streamReply(
+            context,
+            message,
+            persona,
+            imageBytes,
+            imageMimeType
+        ).collect { chunk ->
+            result.append(chunk)
+        }
+
+        return result.toString()
+    }
+
+    // IMAGE VALIDATION
+
+    private fun validateImage(
+        imageBytes: ByteArray?,
+        imageMimeType: String
+    ) {
+        if (imageBytes == null) return
+
+        if (imageBytes.isEmpty()) {
+            throw IllegalArgumentException("Image is empty.")
+        }
+
+        if (imageBytes.size > MAX_IMAGE_SIZE) {
+            throw IllegalArgumentException(
+                "Image is too large. Maximum size is 15 MB."
+            )
+        }
+
+        val allowedTypes = setOf(
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/gif"
+        )
+
+        if (imageMimeType !in allowedTypes) {
+            throw IllegalArgumentException(
+                "Unsupported image format."
+            )
         }
     }
+
+    // PERSONALITY INSTRUCTIONS
 
     private fun getSystemInstruction(
         persona: Persona
@@ -164,15 +217,15 @@ object AIService {
         }
     }
 
-    // GEMINI
+    // GEMINI REQUEST
 
-    private fun generateGeminiReply(
+    private fun createGeminiRequest(
         apiKey: String,
         message: String,
         persona: Persona,
         imageBytes: ByteArray?,
         imageMimeType: String
-    ): String {
+    ): Request {
 
         val parts = JSONArray()
 
@@ -226,7 +279,7 @@ object AIService {
                     .put("maxOutputTokens", 2048)
             )
 
-        val request = Request.Builder()
+        return Request.Builder()
             .url(GEMINI_URL)
             .addHeader("x-goog-api-key", apiKey)
             .addHeader("Content-Type", "application/json")
@@ -235,63 +288,17 @@ object AIService {
                     .toRequestBody(jsonMediaType)
             )
             .build()
-
-        return executeRequest(request) { response ->
-
-            val candidates =
-                response.optJSONArray("candidates")
-                    ?: throw IOException(
-                        "Gemini returned no response."
-                    )
-
-            if (candidates.length() == 0) {
-                throw IOException(
-                    "Gemini could not generate a response."
-                )
-            }
-
-            val content = candidates
-                .getJSONObject(0)
-                .optJSONObject("content")
-                ?: throw IOException(
-                    "Invalid Gemini response."
-                )
-
-            val responseParts =
-                content.optJSONArray("parts")
-                    ?: throw IOException(
-                        "Gemini response contains no text."
-                    )
-
-            val result = StringBuilder()
-
-            for (i in 0 until responseParts.length()) {
-
-                val text = responseParts
-                    .optJSONObject(i)
-                    ?.optString("text", "")
-                    .orEmpty()
-
-                if (text.isNotBlank()) {
-                    result.append(text)
-                }
-            }
-
-            result.toString().trim().ifBlank {
-                "I couldn't generate a text response."
-            }
-        }
     }
 
-    // OPENAI
+    // OPENAI REQUEST
 
-    private fun generateOpenAIReply(
+    private fun createOpenAIRequest(
         apiKey: String,
         message: String,
         persona: Persona,
         imageBytes: ByteArray?,
         imageMimeType: String
-    ): String {
+    ): Request {
 
         val inputContent = JSONArray()
 
@@ -333,9 +340,10 @@ object AIService {
                 getSystemInstruction(persona)
             )
             .put("input", input)
+            .put("stream", true)
             .put("max_output_tokens", 2048)
 
-        val request = Request.Builder()
+        return Request.Builder()
             .url(OPENAI_URL)
             .addHeader(
                 "Authorization",
@@ -347,158 +355,180 @@ object AIService {
                     .toRequestBody(jsonMediaType)
             )
             .build()
+    }
 
-        return executeRequest(request) { response ->
+    // READ SERVER SENT EVENTS
 
-            val output =
-                response.optJSONArray("output")
-                    ?: throw IOException(
-                        "OpenAI returned no output."
-                    )
+    private fun streamRequest(
+        request: Request,
+        extractText: (JSONObject) -> String?
+    ): Flow<String> = flow {
 
-            val result = StringBuilder()
+        client.newCall(request).execute().use { response ->
 
-            for (i in 0 until output.length()) {
+            if (!response.isSuccessful) {
 
-                val item = output.optJSONObject(i)
-                    ?: continue
+                val errorBody =
+                    response.body?.string().orEmpty()
 
-                if (item.optString("type") != "message") {
-                    continue
+                val errorMessage = try {
+                    JSONObject(errorBody)
+                        .optJSONObject("error")
+                        ?.optString("message")
+                        ?.takeIf { it.isNotBlank() }
+                } catch (_: Exception) {
+                    null
                 }
 
-                val content =
-                    item.optJSONArray("content")
-                        ?: continue
+                throw IOException(
+                    errorMessage
+                        ?: "API request failed: HTTP ${response.code}"
+                )
+            }
 
-                for (j in 0 until content.length()) {
+            val source = response.body?.source()
+                ?: throw IOException("Empty streaming response.")
 
-                    val part =
-                        content.optJSONObject(j)
-                            ?: continue
+            val dataBuffer = StringBuilder()
 
-                    if (
-                        part.optString("type") == "output_text"
-                    ) {
-                        result.append(
-                            part.optString("text", "")
-                        )
+            while (!source.exhausted()) {
+
+                val line = source.readUtf8Line() ?: break
+
+                if (line.isEmpty()) {
+
+                    if (dataBuffer.isNotEmpty()) {
+
+                        val eventData = dataBuffer.toString()
+                        dataBuffer.clear()
+
+                        if (eventData != "[DONE]") {
+
+                            val json = try {
+                                JSONObject(eventData)
+                            } catch (error: Exception) {
+                                throw IOException(
+                                    "Invalid streaming response.",
+                                    error
+                                )
+                            }
+
+                            val errorType =
+                                json.optString("type")
+
+                            if (
+                                errorType == "error" ||
+                                json.has("error")
+                            ) {
+                                val errorMessage =
+                                    json.optJSONObject("error")
+                                        ?.optString("message")
+                                        ?: json.optString("message")
+
+                                throw IOException(
+                                    errorMessage.ifBlank {
+                                        "AI streaming failed."
+                                    }
+                                )
+                            }
+
+                            val text = extractText(json)
+
+                            if (!text.isNullOrEmpty()) {
+                                emit(text)
+                            }
+                        }
+                    }
+
+                } else if (line.startsWith("data:")) {
+
+                    val data = line
+                        .removePrefix("data:")
+                        .trim()
+
+                    if (data.isNotEmpty()) {
+                        if (dataBuffer.isNotEmpty()) {
+                            dataBuffer.append("\n")
+                        }
+                        dataBuffer.append(data)
                     }
                 }
             }
 
-            result.toString().trim().ifBlank {
-                "I couldn't generate a text response."
+            // PROCESS FINAL EVENT IF PRESENT
+
+            if (dataBuffer.isNotEmpty()) {
+
+                val finalData = dataBuffer.toString()
+
+                if (finalData != "[DONE]") {
+
+                    val json = JSONObject(finalData)
+                    val text = extractText(json)
+
+                    if (!text.isNullOrEmpty()) {
+                        emit(text)
+                    }
+                }
             }
         }
     }
 
-    // AUTOMATIC RETRY SYSTEM
+    // GEMINI STREAM TEXT
 
-    private fun <T> executeRequest(
-        request: Request,
-        parseResponse: (JSONObject) -> T
-    ): T {
+    private fun extractGeminiText(
+        json: JSONObject
+    ): String? {
 
-        var lastError: IOException? = null
+        val candidates =
+            json.optJSONArray("candidates")
+                ?: return null
 
-        for (attempt in 1..MAX_RETRIES) {
+        if (candidates.length() == 0) {
+            return null
+        }
 
-            try {
+        val content = candidates
+            .optJSONObject(0)
+            ?.optJSONObject("content")
+            ?: return null
 
-                client.newCall(request).execute().use { response ->
+        val parts = content.optJSONArray("parts")
+            ?: return null
 
-                    val responseText =
-                        response.body?.string().orEmpty()
+        val result = StringBuilder()
 
-                    if (!response.isSuccessful) {
+        for (i in 0 until parts.length()) {
 
-                        val errorMessage = try {
-                            val errorJson =
-                                JSONObject(responseText)
+            val text = parts
+                .optJSONObject(i)
+                ?.optString("text", "")
+                .orEmpty()
 
-                            errorJson
-                                .optJSONObject("error")
-                                ?.optString("message")
-                                ?.takeIf { it.isNotBlank() }
-
-                        } catch (_: Exception) {
-                            null
-                        }
-
-                        val message = errorMessage
-                            ?: "API request failed: HTTP ${response.code}"
-
-                        val error = IOException(message)
-
-                        val retryableCodes = setOf(
-                            408, 429, 500, 502, 503, 504
-                        )
-
-                        if (
-                            response.code in retryableCodes &&
-                            attempt < MAX_RETRIES
-                        ) {
-                            lastError = error
-                            return@use
-                        }
-
-                        throw error
-                    }
-
-                    if (responseText.isBlank()) {
-                        throw IOException(
-                            "AI provider returned an empty response."
-                        )
-                    }
-
-                    return parseResponse(
-                        JSONObject(responseText)
-                    )
-                }
-
-            } catch (error: IOException) {
-
-                lastError = error
-
-                if (attempt >= MAX_RETRIES) {
-                    throw error
-                }
-
-                val retryable = error.message
-                    ?.contains("HTTP 503") == true ||
-                    error.message?.contains("HTTP 429") == true ||
-                    error.message?.contains("HTTP 500") == true ||
-                    error.message?.contains("HTTP 502") == true ||
-                    error.message?.contains("HTTP 504") == true ||
-                    error.message?.contains("HTTP 408") == true
-
-                if (!retryable) {
-                    throw error
-                }
-            }
-
-            // WAIT BEFORE NEXT ATTEMPT
-
-            val delayMillis = when (attempt) {
-                1 -> 1000L
-                2 -> 2000L
-                else -> 3000L
-            }
-
-            try {
-                Thread.sleep(delayMillis)
-            } catch (interrupted: InterruptedException) {
-                Thread.currentThread().interrupt()
-                throw IOException(
-                    "Request was interrupted.",
-                    interrupted
-                )
+            if (text.isNotBlank()) {
+                result.append(text)
             }
         }
 
-        throw lastError ?: IOException(
-            "AI service is temporarily unavailable. Please try again."
-        )
+        return result.toString().ifBlank {
+            null
+        }
+    }
+
+    // OPENAI STREAM TEXT
+
+    private fun extractOpenAIText(
+        json: JSONObject
+    ): String? {
+
+        return if (
+            json.optString("type") == "response.output_text.delta"
+        ) {
+            json.optString("delta").ifBlank {
+                null
+            }
+        } else {
+            null
+        }
     }
 }
