@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ultone.assistant.data.AIService
 import com.ultone.assistant.data.Persona
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -196,7 +196,9 @@ fun ChatScreen(
                     }
 
                     if (bytes.size > 15 * 1024 * 1024) {
-                        throw Exception("Image must be smaller than 15 MB")
+                        throw Exception(
+                            "Image must be smaller than 15 MB"
+                        )
                     }
 
                     val bitmap = BitmapFactory.decodeByteArray(
@@ -290,7 +292,7 @@ fun ChatScreen(
         }
     }
 
-    // AUTO SCROLL INCLUDING LIVE TEXT UPDATES
+    // AUTO SCROLL
 
     LaunchedEffect(
         messages.size,
@@ -302,7 +304,7 @@ fun ChatScreen(
         }
     }
 
-    // SEND WITH REAL-TIME STREAMING
+    // SEND MESSAGE WITH PROVIDER-SPECIFIC DISPLAY
 
     fun sendMessage() {
 
@@ -335,8 +337,6 @@ fun ChatScreen(
             )
         )
 
-        // ADD EMPTY AI MESSAGE FOR LIVE UPDATES
-
         val aiMessageIndex = messages.size
 
         messages.add(
@@ -357,7 +357,7 @@ fun ChatScreen(
 
             try {
 
-                // RECEIVE EVERY GENERATED TEXT CHUNK
+                val localMode = AIService.isLocalMode(context)
 
                 AIService.streamReply(
                     context = context,
@@ -367,16 +367,42 @@ fun ChatScreen(
                     imageMimeType = mimeToSend
                 ).collect { chunk ->
 
-                    val currentMessage =
-                        messages[aiMessageIndex]
+                    if (localMode) {
 
-                    messages[aiMessageIndex] =
-                        currentMessage.copy(
-                            text = currentMessage.text + chunk
-                        )
+                        // GEMMA: DISPLAY IMMEDIATELY
+
+                        val currentMessage =
+                            messages[aiMessageIndex]
+
+                        messages[aiMessageIndex] =
+                            currentMessage.copy(
+                                text = currentMessage.text + chunk
+                            )
+
+                    } else {
+
+                        // CLOUD: DISPLAY WORD BY WORD
+
+                        val pieces = Regex(
+                            "\\S+\\s*|\\s+"
+                        ).findAll(chunk).map {
+                            it.value
+                        }
+
+                        for (piece in pieces) {
+
+                            val currentMessage =
+                                messages[aiMessageIndex]
+
+                            messages[aiMessageIndex] =
+                                currentMessage.copy(
+                                    text = currentMessage.text + piece
+                                )
+
+                            delay(35L)
+                        }
+                    }
                 }
-
-                // SAVE COMPLETED RESPONSE
 
                 saveChatHistory(
                     context,
