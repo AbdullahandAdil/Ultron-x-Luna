@@ -39,6 +39,16 @@ object AIService {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
+        // CHECK ACTIVE MODE
+
+    fun isLocalMode(context: Context): Boolean {
+        val apiKey = AIProviderPreferences
+            .getActiveApiKey(context.applicationContext)
+            ?.trim()
+
+        return apiKey.isNullOrEmpty()
+    }
+            
     // MAIN STREAMING FUNCTION
 
     fun streamReply(
