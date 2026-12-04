@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 
 object AIService {
 
-    private const val GEMINI_MODEL = "gemini-2.5-flash"
+    private const val GEMINI_MODEL = "gemini-3.5-flash-lite"
     private const val OPENAI_MODEL = "gpt-5.5"
 
     private const val GEMINI_URL =
