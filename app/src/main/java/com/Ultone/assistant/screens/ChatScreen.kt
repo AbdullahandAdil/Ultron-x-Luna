@@ -13,6 +13,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -39,7 +40,6 @@ import com.ultone.assistant.data.Persona
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.util.Locale
 
 private val ChatGold = Color(0xFFD9AE50)
@@ -163,7 +163,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    // LOAD IMAGE FROM GALLERY
+    // GALLERY
 
     val galleryLauncher =
         rememberLauncherForActivityResult(
@@ -183,36 +183,29 @@ fun ChatScreen(
                     )
 
                     if (mime !in allowedTypes) {
-                        Toast.makeText(
-                            context,
-                            "Unsupported image format",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    } else {
-                        val bytes = context.contentResolver
-                            .openInputStream(uri)
-                            ?.use { it.readBytes() }
-
-                        if (bytes == null || bytes.isEmpty()) {
-                            throw Exception("Unable to read image")
-                        }
-
-                        if (bytes.size > 15 * 1024 * 1024) {
-                            throw Exception(
-                                "Image must be smaller than 15 MB"
-                            )
-                        }
-
-                        val bitmap = BitmapFactory.decodeByteArray(
-                            bytes,
-                            0,
-                            bytes.size
-                        ) ?: throw Exception("Invalid image")
-
-                        selectedImageBytes = bytes
-                        selectedImageMime = mime
-                        selectedImageBitmap = bitmap
+                        throw Exception("Unsupported image format")
                     }
+
+                    val bytes = context.contentResolver
+                        .openInputStream(uri)
+                        ?.use { it.readBytes() }
+                        ?: throw Exception("Unable to read image")
+
+                    if (bytes.isEmpty()) {
+                        throw Exception("Image is empty")
+                    }
+
+                    if (bytes.size > 15 * 1024 * 1024) {
+                        throw Exception("Image must be smaller than 15 MB")
+                    }
+
+                    val bitmap = BitmapFactory.decodeByteArray(
+                        bytes, 0, bytes.size
+                    ) ?: throw Exception("Invalid image")
+
+                    selectedImageBytes = bytes
+                    selectedImageMime = mime
+                    selectedImageBitmap = bitmap
 
                 } catch (error: Exception) {
                     Toast.makeText(
@@ -233,7 +226,7 @@ fun ChatScreen(
 
             if (bitmap != null) {
                 try {
-                    val output = ByteArrayOutputStream()
+                    val output = java.io.ByteArrayOutputStream()
 
                     bitmap.compress(
                         Bitmap.CompressFormat.JPEG,
@@ -243,12 +236,6 @@ fun ChatScreen(
 
                     val bytes = output.toByteArray()
 
-                    if (bytes.size > 15 * 1024 * 1024) {
-                        throw Exception(
-                            "Image must be smaller than 15 MB"
-                        )
-                    }
-
                     selectedImageBytes = bytes
                     selectedImageMime = "image/jpeg"
                     selectedImageBitmap = bitmap
@@ -256,7 +243,7 @@ fun ChatScreen(
                 } catch (error: Exception) {
                     Toast.makeText(
                         context,
-                        error.message ?: "Camera image failed",
+                        "Camera image failed",
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -291,7 +278,6 @@ fun ChatScreen(
     // GREETING
 
     LaunchedEffect(selectedPersona, userName) {
-
         if (messages.isEmpty()) {
             messages.add(
                 ChatMessage(
@@ -304,18 +290,19 @@ fun ChatScreen(
         }
     }
 
-    // AUTO SCROLL
+    // AUTO SCROLL INCLUDING LIVE TEXT UPDATES
 
-    LaunchedEffect(messages.size, isSending) {
-        val lastIndex = messages.size +
-            if (isSending) 0 else -1
-
-        if (lastIndex >= 0) {
-            listState.animateScrollToItem(lastIndex)
+    LaunchedEffect(
+        messages.size,
+        messages.lastOrNull()?.text,
+        isSending
+    ) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.lastIndex)
         }
     }
 
-    // SEND MESSAGE
+    // SEND WITH REAL-TIME STREAMING
 
     fun sendMessage() {
 
@@ -348,6 +335,17 @@ fun ChatScreen(
             )
         )
 
+        // ADD EMPTY AI MESSAGE FOR LIVE UPDATES
+
+        val aiMessageIndex = messages.size
+
+        messages.add(
+            ChatMessage(
+                text = "",
+                isUser = false
+            )
+        )
+
         saveChatHistory(context, selectedPersona, messages)
 
         message = ""
@@ -356,38 +354,59 @@ fun ChatScreen(
         isSending = true
 
         scope.launch {
+
             try {
 
-                val aiReply = AIService.generateReply(
+                // RECEIVE EVERY GENERATED TEXT CHUNK
+
+                AIService.streamReply(
                     context = context,
                     message = userMessage,
                     persona = selectedPersona,
                     imageBytes = imageToSend,
                     imageMimeType = mimeToSend
-                )
+                ).collect { chunk ->
 
-                messages.add(
-                    ChatMessage(
-                        text = aiReply,
-                        isUser = false
-                    )
-                )
+                    val currentMessage =
+                        messages[aiMessageIndex]
 
-                saveChatHistory(context, selectedPersona, messages)
+                    messages[aiMessageIndex] =
+                        currentMessage.copy(
+                            text = currentMessage.text + chunk
+                        )
+                }
+
+                // SAVE COMPLETED RESPONSE
+
+                saveChatHistory(
+                    context,
+                    selectedPersona,
+                    messages
+                )
 
             } catch (error: Exception) {
 
                 val errorMessage = error.message
                     ?: "Something went wrong. Please try again."
 
-                messages.add(
-                    ChatMessage(
-                        text = "Error: $errorMessage",
-                        isUser = false
-                    )
-                )
+                val currentMessage =
+                    messages[aiMessageIndex]
 
-                saveChatHistory(context, selectedPersona, messages)
+                val updatedText = if (currentMessage.text.isBlank()) {
+                    "Error: $errorMessage"
+                } else {
+                    currentMessage.text +
+                        "\n\n[Connection error: $errorMessage]"
+                }
+
+                messages[aiMessageIndex] =
+                    currentMessage.copy(text = updatedText)
+
+                saveChatHistory(
+                    context,
+                    selectedPersona,
+                    messages
+                )
 
             } finally {
                 isSending = false
@@ -411,6 +430,7 @@ fun ChatScreen(
                     vertical = 15.dp
                 )
         ) {
+
             Text(
                 text = "${selectedPersona.name} CHAT",
                 color = ChatGold,
@@ -423,7 +443,7 @@ fun ChatScreen(
 
             Text(
                 text = if (isSending)
-                    "${selectedPersona.name} is thinking..."
+                    "${selectedPersona.name} is responding..."
                 else
                     "Your personal conversation space",
                 color = themeColor,
@@ -453,28 +473,22 @@ fun ChatScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+
             items(messages) { chatMessage ->
 
                 AnimatedVisibility(
                     visible = true,
                     enter = fadeIn()
                 ) {
+
                     ChatBubble(
                         text = chatMessage.text,
                         isUser = chatMessage.isUser,
                         themeColor = themeColor,
-                        personaName = selectedPersona.name
-                    )
-                }
-            }
-
-            if (isSending) {
-                item {
-                    ChatBubble(
-                        text = "Thinking...",
-                        isUser = false,
-                        themeColor = themeColor,
-                        personaName = selectedPersona.name
+                        personaName = selectedPersona.name,
+                        isStreaming = isSending &&
+                            !chatMessage.isUser &&
+                            chatMessage === messages.lastOrNull()
                     )
                 }
             }
@@ -496,7 +510,7 @@ fun ChatScreen(
             ) {
 
                 selectedImageBitmap?.let { bitmap ->
-                    androidx.compose.foundation.Image(
+                    Image(
                         bitmap = bitmap.asImageBitmap(),
                         contentDescription = "Selected image",
                         modifier = Modifier
@@ -511,14 +525,14 @@ fun ChatScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "Image attached",
+                        "Image attached",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
 
                     Text(
-                        text = "Ready to send",
+                        "Ready to send",
                         color = Color.Gray,
                         fontSize = 11.sp
                     )
@@ -531,7 +545,7 @@ fun ChatScreen(
                     }
                 ) {
                     Text(
-                        text = "Remove",
+                        "Remove",
                         color = Color(0xFFFF6B6B)
                     )
                 }
@@ -618,7 +632,7 @@ fun ChatScreen(
                     } catch (error: Exception) {
                         Toast.makeText(
                             context,
-                            "Voice input is not available on this device.",
+                            "Voice input is not available.",
                             Toast.LENGTH_LONG
                         ).show()
                     }
@@ -687,7 +701,7 @@ fun ChatScreen(
                         Box {
                             if (message.isEmpty()) {
                                 Text(
-                                    text = "Type your message...",
+                                    "Type your message...",
                                     color = Color.Gray,
                                     fontSize = 13.sp
                                 )
@@ -722,7 +736,7 @@ fun ChatScreen(
                 )
             ) {
                 Text(
-                    text = "➤",
+                    "➤",
                     fontSize = 23.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -738,8 +752,10 @@ private fun ChatBubble(
     text: String,
     isUser: Boolean,
     themeColor: Color,
-    personaName: String
+    personaName: String,
+    isStreaming: Boolean = false
 ) {
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) {
@@ -799,13 +815,32 @@ private fun ChatBubble(
                     )
                 )
             ) {
-                Text(
-                    text = text,
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    lineHeight = 21.sp,
-                    modifier = Modifier.padding(14.dp)
-                )
+
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+
+                    Text(
+                        text = if (text.isEmpty() && isStreaming) {
+                            "..."
+                        } else {
+                            text
+                        },
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+
+                    if (isStreaming && text.isNotEmpty()) {
+                        Text(
+                            text = " ▍",
+                            color = themeColor,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
         }
     }
