@@ -4,8 +4,7 @@ package com.ultone.assistant.data
 import android.content.Context
 
 enum class AIProvider {
-    GEMINI,
-    OPENAI
+    GEMINI
 }
 
 object AIProviderPreferences {
@@ -30,10 +29,15 @@ object AIProviderPreferences {
         val savedProvider = context.getSharedPreferences(
             PREF_NAME,
             Context.MODE_PRIVATE
-        ).getString(KEY_ACTIVE_PROVIDER, AIProvider.GEMINI.name)
+        ).getString(
+            KEY_ACTIVE_PROVIDER,
+            AIProvider.GEMINI.name
+        )
 
         return runCatching {
-            AIProvider.valueOf(savedProvider ?: AIProvider.GEMINI.name)
+            AIProvider.valueOf(
+                savedProvider ?: AIProvider.GEMINI.name
+            )
         }.getOrDefault(AIProvider.GEMINI)
     }
 
@@ -43,20 +47,13 @@ object AIProviderPreferences {
     ): Boolean {
         return when (provider) {
             AIProvider.GEMINI ->
-                !SecureApiKeyStorage.getGeminiApiKey(context).isNullOrBlank()
-
-            AIProvider.OPENAI ->
-                !SecureApiKeyStorage.getOpenAIApiKey(context).isNullOrBlank()
+                !SecureApiKeyStorage
+                    .getGeminiApiKey(context)
+                    .isNullOrBlank()
         }
     }
 
     fun getActiveApiKey(context: Context): String? {
-        return when (getProvider(context)) {
-            AIProvider.GEMINI ->
-                SecureApiKeyStorage.getGeminiApiKey(context)
-
-            AIProvider.OPENAI ->
-                SecureApiKeyStorage.getOpenAIApiKey(context)
-        }
+        return SecureApiKeyStorage.getGeminiApiKey(context)
     }
 }
