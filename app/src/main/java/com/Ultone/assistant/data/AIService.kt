@@ -20,13 +20,9 @@ import java.util.concurrent.TimeUnit
 object AIService {
 
     private const val GEMINI_MODEL = "gemini-3.5-flash-lite"
-    private const val OPENAI_MODEL = "gpt-5.5"
 
     private const val GEMINI_URL =
         "https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL:streamGenerateContent?alt=sse"
-
-    private const val OPENAI_URL =
-        "https://api.openai.com/v1/responses"
 
     private const val MAX_IMAGE_SIZE = 15 * 1024 * 1024
 
@@ -39,7 +35,7 @@ object AIService {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-        // CHECK ACTIVE MODE
+    // CHECK ACTIVE MODE
 
     fun isLocalMode(context: Context): Boolean {
         val apiKey = AIProviderPreferences
@@ -48,7 +44,7 @@ object AIService {
 
         return apiKey.isNullOrEmpty()
     }
-            
+
     // MAIN STREAMING FUNCTION
 
     fun streamReply(
@@ -79,7 +75,7 @@ object AIService {
 
             if (imageBytes != null) {
                 throw UnsupportedOperationException(
-                    "Image understanding is not enabled in Local Gemma mode yet. Please select Gemini or OpenAI API."
+                    "Image understanding is not enabled in Local Gemma mode yet. Please select Gemini API."
                 )
             }
 
@@ -88,7 +84,7 @@ object AIService {
 
             if (!localEngine.isReady) {
                 throw IllegalStateException(
-                    "API Key not found and Local AI model is not loaded."
+                    "Gemini API key not found and Local AI model is not loaded."
                 )
             }
 
@@ -99,43 +95,20 @@ object AIService {
             return@flow
         }
 
-        // CLOUD STREAMING
+        // GEMINI CLOUD STREAMING
 
-        when (AIProviderPreferences.getProvider(appContext)) {
+        val request = createGeminiRequest(
+            apiKey,
+            message,
+            persona,
+            imageBytes,
+            imageMimeType
+        )
 
-            AIProvider.GEMINI -> {
-
-                val request = createGeminiRequest(
-                    apiKey,
-                    message,
-                    persona,
-                    imageBytes,
-                    imageMimeType
-                )
-
-                streamRequest(request) { json ->
-                    extractGeminiText(json)
-                }.collect {
-                    emit(it)
-                }
-            }
-
-            AIProvider.OPENAI -> {
-
-                val request = createOpenAIRequest(
-                    apiKey,
-                    message,
-                    persona,
-                    imageBytes,
-                    imageMimeType
-                )
-
-                streamRequest(request) { json ->
-                    extractOpenAIText(json)
-                }.collect {
-                    emit(it)
-                }
-            }
+        streamRequest(request) { json ->
+            extractGeminiText(json)
+        }.collect {
+            emit(it)
         }
 
     }.flowOn(Dispatchers.IO)
@@ -300,73 +273,6 @@ object AIService {
             .build()
     }
 
-    // OPENAI REQUEST
-
-    private fun createOpenAIRequest(
-        apiKey: String,
-        message: String,
-        persona: Persona,
-        imageBytes: ByteArray?,
-        imageMimeType: String
-    ): Request {
-
-        val inputContent = JSONArray()
-
-        if (message.isNotBlank()) {
-            inputContent.put(
-                JSONObject()
-                    .put("type", "input_text")
-                    .put("text", message)
-            )
-        }
-
-        if (imageBytes != null) {
-
-            val encodedImage = Base64.encodeToString(
-                imageBytes,
-                Base64.NO_WRAP
-            )
-
-            val imageDataUrl =
-                "data:$imageMimeType;base64,$encodedImage"
-
-            inputContent.put(
-                JSONObject()
-                    .put("type", "input_image")
-                    .put("image_url", imageDataUrl)
-            )
-        }
-
-        val input = JSONArray().put(
-            JSONObject()
-                .put("role", "user")
-                .put("content", inputContent)
-        )
-
-        val requestBody = JSONObject()
-            .put("model", OPENAI_MODEL)
-            .put(
-                "instructions",
-                getSystemInstruction(persona)
-            )
-            .put("input", input)
-            .put("stream", true)
-            .put("max_output_tokens", 2048)
-
-        return Request.Builder()
-            .url(OPENAI_URL)
-            .addHeader(
-                "Authorization",
-                "Bearer $apiKey"
-            )
-            .addHeader("Content-Type", "application/json")
-            .post(
-                requestBody.toString()
-                    .toRequestBody(jsonMediaType)
-            )
-            .build()
-    }
-
     // READ SERVER SENT EVENTS
 
     private fun streamRequest(
@@ -392,7 +298,7 @@ object AIService {
 
                 throw IOException(
                     errorMessage
-                        ?: "API request failed: HTTP ${response.code}"
+                        ?: "Gemini API request failed: HTTP ${response.code}"
                 )
             }
 
@@ -418,27 +324,19 @@ object AIService {
                                 JSONObject(eventData)
                             } catch (error: Exception) {
                                 throw IOException(
-                                    "Invalid streaming response.",
+                                    "Invalid Gemini streaming response.",
                                     error
                                 )
                             }
 
-                            val errorType =
-                                json.optString("type")
+                            if (json.has("error")) {
 
-                            if (
-                                errorType == "error" ||
-                                json.has("error")
-                            ) {
                                 val errorMessage =
                                     json.optJSONObject("error")
                                         ?.optString("message")
-                                        ?: json.optString("message")
 
                                 throw IOException(
-                                    errorMessage.ifBlank {
-                                        "AI streaming failed."
-                                    }
+                                    errorMessage ?: "Gemini streaming failed."
                                 )
                             }
 
@@ -474,6 +372,15 @@ object AIService {
                 if (finalData != "[DONE]") {
 
                     val json = JSONObject(finalData)
+
+                    if (json.has("error")) {
+                        throw IOException(
+                            json.optJSONObject("error")
+                                ?.optString("message")
+                                ?: "Gemini streaming failed."
+                        )
+                    }
+
                     val text = extractText(json)
 
                     if (!text.isNullOrEmpty()) {
@@ -521,23 +428,6 @@ object AIService {
         }
 
         return result.toString().ifBlank {
-            null
-        }
-    }
-
-    // OPENAI STREAM TEXT
-
-    private fun extractOpenAIText(
-        json: JSONObject
-    ): String? {
-
-        return if (
-            json.optString("type") == "response.output_text.delta"
-        ) {
-            json.optString("delta").ifBlank {
-                null
-            }
-        } else {
             null
         }
     }
