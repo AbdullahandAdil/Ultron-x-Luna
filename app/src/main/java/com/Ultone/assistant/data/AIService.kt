@@ -115,31 +115,54 @@ object AIService {
 
     // SCRIPT DETECTION
 
-    private fun getScriptInstruction(message: String): String {
+    
+private fun getScriptInstruction(message: String): String {
 
-        return when {
+    val text = message.trim()
 
-            Regex("[\\u0900-\\u097F]").containsMatchIn(message) -> """
-                The user is writing in Devanagari script.
-                Reply in Devanagari script.
-                Do not use Roman Hindi.
+    return when {
+
+        Regex("[\\u0900-\\u097F]")
+            .containsMatchIn(text) -> """
+                LANGUAGE: Hindi.
+                SCRIPT: Devanagari.
+                Reply naturally in Hindi using Devanagari.
+                Do not use Roman Hindi or English unnecessarily.
             """.trimIndent()
 
-            Regex("[\\u0600-\\u06FF]").containsMatchIn(message) -> """
-                The user is writing in Urdu/Arabic script.
-                Reply in the same script.
-                Do not convert it into Devanagari or Roman script.
+        Regex("[\\u0600-\\u06FF]")
+            .containsMatchIn(text) -> """
+                LANGUAGE: Urdu.
+                SCRIPT: Urdu.
+                Reply naturally in Urdu using Urdu script.
+                Do not convert the response into Hindi or Roman Urdu.
             """.trimIndent()
 
-            else -> """
-                The user is using Latin/Roman script.
-                Reply using Latin/Roman letters.
-                If the user writes Roman Hindi, reply in Roman Hindi.
-                Never switch to Devanagari without being asked.
-                If the user writes English, reply in English.
-            """.trimIndent()
-        }
+        else -> """
+            LANGUAGE AND SCRIPT RULES:
+
+            The user is writing using Latin/Roman letters.
+
+            First identify the language and natural speaking
+            style from the user's actual words and sentence.
+
+            - If the user speaks Roman Hindi, reply in Roman Hindi.
+            - If the user speaks Roman Urdu, reply in Roman Urdu.
+            - If the user speaks English, reply in English.
+            - If the user mixes Hindi and English, reply naturally
+              in the same Roman Hinglish style.
+            - Preserve the user's vocabulary and speaking style.
+            - Never automatically convert Roman Hindi into
+              Devanagari Hindi.
+            - Never automatically convert Roman Urdu into
+              Urdu script.
+            - Do not translate the user's message unnecessarily.
+            - If the language is ambiguous, follow the user's
+              wording instead of guessing.
+        """.trimIndent()
     }
+}
+
 
     // MAIN STREAMING FUNCTION
 
