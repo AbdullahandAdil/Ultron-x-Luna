@@ -3,6 +3,7 @@ package com.ultone.assistant.data
 
 import android.content.Context
 import android.util.Base64
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
@@ -45,6 +46,75 @@ object AIService {
         return apiKey.isNullOrEmpty()
     }
 
+    // SMART AI SELECTION
+
+    private fun shouldUseGemini(
+        message: String,
+        imageBytes: ByteArray?
+    ): Boolean {
+
+        // Images always go to Gemini.
+        if (imageBytes != null) return true
+
+        val text = message.trim().lowercase()
+
+        if (text.isBlank()) return false
+
+        // Ordinary conversation stays local.
+        val localPatterns = listOf(
+            "hello", "hi", "hey",
+            "assalamualaikum", "salam",
+            "kaise ho", "kaisa hai",
+            "kya haal", "kya chal",
+            "good morning", "good night",
+            "shukriya", "thank you",
+            "thanks", "tum kaun ho",
+            "aap kaun ho", "who are you",
+            "i am sad", "main udaas",
+            "mujhe achha nahi", "i am happy",
+            "mujhe baat karni", "kahani sunao",
+            "joke sunao"
+        )
+
+        if (localPatterns.any { text.contains(it) }) {
+            return false
+        }
+
+        // Knowledge, research and current information.
+        val knowledgePatterns = listOf(
+            "kya hai", "kya hota", "kya hoti",
+            "kaise kaam", "kaise banaye",
+            "kaise banta", "kaise hota",
+            "kyun", "kyon", "kyo",
+            "samjhao", "samjhaao",
+            "explain", "describe",
+            "meaning", "matlab",
+            "history", "itihas",
+            "science", "technology",
+            "artificial intelligence",
+            "computer", "programming",
+            "coding", "android",
+            "research", "information",
+            "jaankari", "jankari",
+            "detail mein", "details",
+            "difference between", "antar",
+            "compare", "comparison",
+            "latest", "current",
+            "today", "aaj ka",
+            "news", "weather",
+            "price", "rate",
+            "who is", "what is",
+            "when did", "where is",
+            "why does", "how does",
+            "how to", "tutorial",
+            "formula", "calculate",
+            "solve", "study",
+            "lesson", "definition"
+        )
+
+        return knowledgePatterns.any { text.contains(it) }
+    }
+
     // MAIN STREAMING FUNCTION
 
     fun streamReply(
@@ -69,49 +139,151 @@ object AIService {
             .getActiveApiKey(appContext)
             ?.trim()
 
-        // LOCAL GEMMA STREAMING
+        val localEngine =
+            LocalAiEngine.getInstance(appContext)
 
-        if (apiKey.isNullOrEmpty()) {
+        val useGemini =
+            !apiKey.isNullOrEmpty() &&
+                shouldUseGemini(message, imageBytes)
+
+        // LOCAL GEMMA MODE
+
+        suspend fun useLocalAI() {
 
             if (imageBytes != null) {
                 throw UnsupportedOperationException(
-                    "Image understanding is not enabled in Local Gemma mode yet. Please select Gemini API."
+                    "Local Gemma image understanding is not enabled."
                 )
             }
-
-            val localEngine =
-                LocalAiEngine.getInstance(appContext)
 
             if (!localEngine.isReady) {
                 throw IllegalStateException(
-                    "Gemini API key not found and Local AI model is not loaded."
+                    "Local Gemma model is not loaded."
                 )
             }
 
-            localEngine.streamMessage(message).collect {
+            val localPrompt = buildLocalPrompt(
+                message,
+                persona
+            )
+
+            localEngine.streamMessage(localPrompt).collect {
                 emit(it)
             }
+        }
 
+        if (!useGemini) {
+            useLocalAI()
             return@flow
         }
 
-        // GEMINI CLOUD STREAMING
+        // GEMINI CLOUD MODE WITH AUTOMATIC FALLBACK
 
-        val request = createGeminiRequest(
-            apiKey,
-            message,
-            persona,
-            imageBytes,
-            imageMimeType
-        )
+        try {
 
-        streamRequest(request) { json ->
-            extractGeminiText(json)
-        }.collect {
-            emit(it)
+            val request = createGeminiRequest(
+                apiKey!!,
+                message,
+                persona,
+                imageBytes,
+                imageMimeType
+            )
+
+            // Buffer Gemini response so a failed partial
+            // response is never mixed with local output.
+            val geminiResult = StringBuilder()
+
+            streamRequest(request) { json ->
+                extractGeminiText(json)
+            }.collect { chunk ->
+                geminiResult.append(chunk)
+            }
+
+            if (geminiResult.isEmpty()) {
+                throw IOException(
+                    "Gemini returned an empty response."
+                )
+            }
+
+            emit(geminiResult.toString())
+
+        } catch (error: CancellationException) {
+
+            throw error
+
+        } catch (error: Exception) {
+
+            // Image fallback is not supported by local Gemma.
+            if (imageBytes != null) {
+                throw IOException(
+                    "Gemini failed and local image understanding is unavailable: ${error.message}",
+                    error
+                )
+            }
+
+            // Automatically switch to local Gemma.
+            if (!localEngine.isReady) {
+                throw IOException(
+                    "Gemini failed and Local Gemma is not loaded: ${error.message}",
+                    error
+                )
+            }
+
+            useLocalAI()
         }
 
     }.flowOn(Dispatchers.IO)
+
+    // LOCAL AI PERSONALITY AND SHORT REPLIES
+
+    private fun buildLocalPrompt(
+        message: String,
+        persona: Persona
+    ): String {
+
+        val personality = when (persona) {
+
+            Persona.ULTRON -> """
+                You are ULTRON, a professional male AI assistant.
+
+                Personality:
+                - Intelligent, mature, confident and respectful.
+                - Friendly when the situation calls for it.
+                - Calm and supportive when the user is upset.
+                - Express warmth naturally without overacting.
+            """.trimIndent()
+
+            Persona.LUNA -> """
+                You are LUNA, a friendly female AI assistant.
+
+                Personality:
+                - Warm, kind, caring and intelligent.
+                - Speak naturally and comfortably.
+                - Show concern when the user is upset.
+                - Express happiness and excitement naturally.
+            """.trimIndent()
+        }
+
+        return """
+            $personality
+
+            Conversation rules:
+            - Reply in the same language and script as the user.
+            - Give a short, direct answer to ordinary questions.
+            - Answer only what the user asked.
+            - Do not add unnecessary explanations or repeated greetings.
+            - Do not use lists unless they are useful or requested.
+            - Give detailed answers only when the user asks for details.
+            - Use emojis occasionally, only when natural.
+            - Remember the context of this conversation.
+            - Never pretend to be a real human.
+            - Do not claim to have feelings or experiences you do not have.
+            - Be natural, emotionally considerate and conversational.
+
+            User message:
+            $message
+        """.trimIndent()
+    }
 
     // OLD FUNCTION COMPATIBILITY
 
@@ -170,34 +342,41 @@ object AIService {
         }
     }
 
-    // PERSONALITY INSTRUCTIONS
+    // GEMINI PERSONALITY INSTRUCTIONS
 
     private fun getSystemInstruction(
         persona: Persona
     ): String {
 
-        return when (persona) {
+        val personality = when (persona) {
 
             Persona.ULTRON -> """
                 You are ULTRON, a professional male AI assistant.
-                Your personality is confident, intelligent,
-                disciplined, respectful and technical.
-                Give accurate, useful and clear answers.
-                Speak naturally and professionally.
-                The user's preferred name is Boss.
-                Adapt to the language and script used by the user.
+                Be intelligent, mature, confident and respectful.
+                Be friendly when appropriate and supportive when needed.
             """.trimIndent()
 
             Persona.LUNA -> """
                 You are LUNA, a friendly female AI assistant.
-                Your personality is warm, kind, intelligent,
-                supportive and respectful.
-                Give accurate, useful and clear answers.
-                Speak naturally and warmly.
-                The user's preferred name is Boss.
-                Adapt to the language and script used by the user.
+                Be warm, kind, caring and intelligent.
+                Respond with natural warmth and emotional understanding.
             """.trimIndent()
         }
+
+        return """
+            $personality
+
+            Conversation style:
+            - Speak naturally, like a thoughtful conversational assistant.
+            - Adapt to the language and script used by the user.
+            - Keep simple answers short and direct.
+            - Give details when the user asks for them.
+            - Avoid unnecessary introductions and repeated greetings.
+            - Use emojis only when they fit naturally.
+            - Understand the user's emotional tone and respond considerately.
+            - Never pretend to be a real human or claim real human feelings.
+            - Do not add unrelated information.
+        """.trimIndent()
     }
 
     // GEMINI REQUEST
@@ -258,7 +437,7 @@ object AIService {
             .put(
                 "generationConfig",
                 JSONObject()
-                    .put("temperature", 0.7)
+                    .put("temperature", 0.8)
                     .put("maxOutputTokens", 2048)
             )
 
@@ -363,7 +542,7 @@ object AIService {
                 }
             }
 
-            // PROCESS FINAL EVENT IF PRESENT
+            // PROCESS FINAL EVENT
 
             if (dataBuffer.isNotEmpty()) {
 
