@@ -18,7 +18,6 @@ object SecureApiKeyStorage {
     private const val KEY_ALIAS = "ultron_luna_api_encryption_key"
 
     private const val KEY_GEMINI = "gemini_api_key"
-    private const val KEY_OPENAI = "openai_api_key"
 
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
@@ -166,6 +165,8 @@ object SecureApiKeyStorage {
         return decrypt(encryptedValue)
     }
 
+    // GEMINI API KEY
+
     fun saveGeminiApiKey(
         context: Context,
         apiKey: String
@@ -179,30 +180,10 @@ object SecureApiKeyStorage {
         return getKey(context, KEY_GEMINI)
     }
 
-    fun saveOpenAIApiKey(
-        context: Context,
-        apiKey: String
-    ) {
-        saveKey(context, KEY_OPENAI, apiKey)
-    }
-
-    fun getOpenAIApiKey(
-        context: Context
-    ): String? {
-        return getKey(context, KEY_OPENAI)
-    }
-
     fun deleteGeminiApiKey(context: Context) {
         getPreferences(context)
             .edit()
             .remove(KEY_GEMINI)
-            .apply()
-    }
-
-    fun deleteOpenAIApiKey(context: Context) {
-        getPreferences(context)
-            .edit()
-            .remove(KEY_OPENAI)
             .apply()
     }
 
