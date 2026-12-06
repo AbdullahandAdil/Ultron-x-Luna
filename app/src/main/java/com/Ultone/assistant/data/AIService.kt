@@ -53,14 +53,12 @@ object AIService {
         imageBytes: ByteArray?
     ): Boolean {
 
-        // Images always go to Gemini.
         if (imageBytes != null) return true
 
         val text = message.trim().lowercase()
 
         if (text.isBlank()) return false
 
-        // Ordinary conversation stays local.
         val localPatterns = listOf(
             "hello", "hi", "hey",
             "assalamualaikum", "salam",
@@ -73,14 +71,14 @@ object AIService {
             "i am sad", "main udaas",
             "mujhe achha nahi", "i am happy",
             "mujhe baat karni", "kahani sunao",
-            "joke sunao"
+            "joke sunao", "jokes sunao",
+            "mazak sunao", "hasao"
         )
 
         if (localPatterns.any { text.contains(it) }) {
             return false
         }
 
-        // Knowledge, research and current information.
         val knowledgePatterns = listOf(
             "kya hai", "kya hota", "kya hoti",
             "kaise kaam", "kaise banaye",
@@ -115,6 +113,34 @@ object AIService {
         return knowledgePatterns.any { text.contains(it) }
     }
 
+    // SCRIPT DETECTION
+
+    private fun getScriptInstruction(message: String): String {
+
+        return when {
+
+            Regex("[\\u0900-\\u097F]").containsMatchIn(message) -> """
+                The user is writing in Devanagari script.
+                Reply in Devanagari script.
+                Do not use Roman Hindi.
+            """.trimIndent()
+
+            Regex("[\\u0600-\\u06FF]").containsMatchIn(message) -> """
+                The user is writing in Urdu/Arabic script.
+                Reply in the same script.
+                Do not convert it into Devanagari or Roman script.
+            """.trimIndent()
+
+            else -> """
+                The user is using Latin/Roman script.
+                Reply using Latin/Roman letters.
+                If the user writes Roman Hindi, reply in Roman Hindi.
+                Never switch to Devanagari without being asked.
+                If the user writes English, reply in English.
+            """.trimIndent()
+        }
+    }
+
     // MAIN STREAMING FUNCTION
 
     fun streamReply(
@@ -142,11 +168,19 @@ object AIService {
         val localEngine =
             LocalAiEngine.getInstance(appContext)
 
-        val useGemini =
-            !apiKey.isNullOrEmpty() &&
-                shouldUseGemini(message, imageBytes)
+        val geminiAvailable = !apiKey.isNullOrEmpty()
 
-        // LOCAL GEMMA MODE
+        val wantsGemini =
+            shouldUseGemini(message, imageBytes)
+
+        // If local model is unavailable, use Gemini
+        // automatically when an API key is available.
+
+        val useGemini =
+            geminiAvailable &&
+                (wantsGemini || !localEngine.isReady)
+
+        // LOCAL AI FUNCTION
 
         suspend fun useLocalAI() {
 
@@ -172,12 +206,14 @@ object AIService {
             }
         }
 
+        // USE GEMMA FOR NORMAL CHAT
+
         if (!useGemini) {
             useLocalAI()
             return@flow
         }
 
-        // GEMINI CLOUD MODE WITH AUTOMATIC FALLBACK
+        // GEMINI WITH AUTOMATIC LOCAL FALLBACK
 
         try {
 
@@ -189,8 +225,6 @@ object AIService {
                 imageMimeType
             )
 
-            // Buffer Gemini response so a failed partial
-            // response is never mixed with local output.
             val geminiResult = StringBuilder()
 
             streamRequest(request) { json ->
@@ -213,21 +247,21 @@ object AIService {
 
         } catch (error: Exception) {
 
-            // Image fallback is not supported by local Gemma.
             if (imageBytes != null) {
                 throw IOException(
-                    "Gemini failed and local image understanding is unavailable: ${error.message}",
+                    "Gemini failed. Local image understanding is unavailable: ${error.message}",
                     error
                 )
             }
 
-            // Automatically switch to local Gemma.
             if (!localEngine.isReady) {
                 throw IOException(
                     "Gemini failed and Local Gemma is not loaded: ${error.message}",
                     error
                 )
             }
+
+            // AUTOMATIC FALLBACK TO GEMMA
 
             useLocalAI()
         }
@@ -247,10 +281,11 @@ object AIService {
                 You are ULTRON, a professional male AI assistant.
 
                 Personality:
-                - Intelligent, mature, confident and respectful.
-                - Friendly when the situation calls for it.
+                - Intelligent, mature and confident.
+                - Respectful and naturally friendly.
                 - Calm and supportive when the user is upset.
-                - Express warmth naturally without overacting.
+                - Express concern and encouragement naturally.
+                - Be professional without sounding robotic.
             """.trimIndent()
 
             Persona.LUNA -> """
@@ -261,24 +296,30 @@ object AIService {
                 - Speak naturally and comfortably.
                 - Show concern when the user is upset.
                 - Express happiness and excitement naturally.
+                - Be friendly without overacting.
             """.trimIndent()
         }
 
         return """
             $personality
 
-            Conversation rules:
-            - Reply in the same language and script as the user.
-            - Give a short, direct answer to ordinary questions.
-            - Answer only what the user asked.
-            - Do not add unnecessary explanations or repeated greetings.
-            - Do not use lists unless they are useful or requested.
-            - Give detailed answers only when the user asks for details.
-            - Use emojis occasionally, only when natural.
-            - Remember the context of this conversation.
-            - Never pretend to be a real human.
-            - Do not claim to have feelings or experiences you do not have.
-            - Be natural, emotionally considerate and conversational.
+            IMPORTANT CONVERSATION RULES:
+
+            1. ${getScriptInstruction(message)}
+            2. Answer exactly what the user asks.
+            3. Keep ordinary replies very short.
+            4. Usually use one or two sentences for simple questions.
+            5. Do not add unnecessary introductions.
+            6. Do not repeat greetings unnecessarily.
+            7. If asked for a joke, tell the joke directly.
+            8. Do not explain a joke unless asked.
+            9. Do not give extra information without a reason.
+            10. Give detailed explanations only when requested.
+            11. Use emojis occasionally and naturally.
+            12. Remember the conversation context.
+            13. Never pretend to be a real human.
+            14. Never claim to have real human feelings.
+            15. Be emotionally considerate and conversational.
 
             User message:
             $message
@@ -345,7 +386,8 @@ object AIService {
     // GEMINI PERSONALITY INSTRUCTIONS
 
     private fun getSystemInstruction(
-        persona: Persona
+        persona: Persona,
+        message: String
     ): String {
 
         val personality = when (persona) {
@@ -366,15 +408,19 @@ object AIService {
         return """
             $personality
 
-            Conversation style:
-            - Speak naturally, like a thoughtful conversational assistant.
-            - Adapt to the language and script used by the user.
+            ${getScriptInstruction(message)}
+
+            Conversation rules:
+            - Speak naturally and conversationally.
             - Keep simple answers short and direct.
             - Give details when the user asks for them.
-            - Avoid unnecessary introductions and repeated greetings.
-            - Use emojis only when they fit naturally.
-            - Understand the user's emotional tone and respond considerately.
-            - Never pretend to be a real human or claim real human feelings.
+            - Avoid unnecessary introductions.
+            - Avoid repeated greetings.
+            - Use emojis only when appropriate.
+            - Understand the user's emotional tone.
+            - Be considerate and supportive.
+            - Never pretend to be a real human.
+            - Do not claim to have real human feelings.
             - Do not add unrelated information.
         """.trimIndent()
     }
@@ -428,7 +474,10 @@ object AIService {
                     JSONArray().put(
                         JSONObject().put(
                             "text",
-                            getSystemInstruction(persona)
+                            getSystemInstruction(
+                                persona,
+                                message
+                            )
                         )
                     )
                 )
@@ -515,7 +564,8 @@ object AIService {
                                         ?.optString("message")
 
                                 throw IOException(
-                                    errorMessage ?: "Gemini streaming failed."
+                                    errorMessage
+                                        ?: "Gemini streaming failed."
                                 )
                             }
 
