@@ -36,133 +36,76 @@ object AIService {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    // CHECK ACTIVE MODE
+    // GEMINI ONLY MODE
 
     fun isLocalMode(context: Context): Boolean {
+        // Legacy compatibility function.
+        // Local AI has been removed.
+        return false
+    }
+
+    fun isGeminiConfigured(context: Context): Boolean {
         val apiKey = AIProviderPreferences
             .getActiveApiKey(context.applicationContext)
             ?.trim()
 
-        return apiKey.isNullOrEmpty()
-    }
-
-    // SMART AI SELECTION
-
-    private fun shouldUseGemini(
-        message: String,
-        imageBytes: ByteArray?
-    ): Boolean {
-
-        if (imageBytes != null) return true
-
-        val text = message.trim().lowercase()
-
-        if (text.isBlank()) return false
-
-        val localPatterns = listOf(
-            "hello", "hi", "hey",
-            "assalamualaikum", "salam",
-            "kaise ho", "kaisa hai",
-            "kya haal", "kya chal",
-            "good morning", "good night",
-            "shukriya", "thank you",
-            "thanks", "tum kaun ho",
-            "aap kaun ho", "who are you",
-            "i am sad", "main udaas",
-            "mujhe achha nahi", "i am happy",
-            "mujhe baat karni", "kahani sunao",
-            "joke sunao", "jokes sunao",
-            "mazak sunao", "hasao"
-        )
-
-        if (localPatterns.any { text.contains(it) }) {
-            return false
-        }
-
-        val knowledgePatterns = listOf(
-            "kya hai", "kya hota", "kya hoti",
-            "kaise kaam", "kaise banaye",
-            "kaise banta", "kaise hota",
-            "kyun", "kyon", "kyo",
-            "samjhao", "samjhaao",
-            "explain", "describe",
-            "meaning", "matlab",
-            "history", "itihas",
-            "science", "technology",
-            "artificial intelligence",
-            "computer", "programming",
-            "coding", "android",
-            "research", "information",
-            "jaankari", "jankari",
-            "detail mein", "details",
-            "difference between", "antar",
-            "compare", "comparison",
-            "latest", "current",
-            "today", "aaj ka",
-            "news", "weather",
-            "price", "rate",
-            "who is", "what is",
-            "when did", "where is",
-            "why does", "how does",
-            "how to", "tutorial",
-            "formula", "calculate",
-            "solve", "study",
-            "lesson", "definition"
-        )
-
-        return knowledgePatterns.any { text.contains(it) }
+        return !apiKey.isNullOrEmpty()
     }
 
     // SCRIPT DETECTION
 
-    
-private fun getScriptInstruction(message: String): String {
+    private fun getScriptInstruction(
+        message: String
+    ): String {
 
-    val text = message.trim()
+        val text = message.trim()
 
-    return when {
+        return when {
 
-        Regex("[\\u0900-\\u097F]")
-            .containsMatchIn(text) -> """
-                LANGUAGE: Hindi.
-                SCRIPT: Devanagari.
-                Reply naturally in Hindi using Devanagari.
-                Do not use Roman Hindi or English unnecessarily.
+            Regex("[\\u0900-\\u097F]")
+                .containsMatchIn(text) -> """
+                    LANGUAGE: Hindi.
+                    SCRIPT: Devanagari.
+
+                    Reply naturally in Hindi using Devanagari.
+                    Do not use Roman Hindi or English unnecessarily.
+                """.trimIndent()
+
+            Regex("[\\u0600-\\u06FF]")
+                .containsMatchIn(text) -> """
+                    LANGUAGE: Urdu.
+                    SCRIPT: Urdu.
+
+                    Reply naturally in Urdu using Urdu script.
+                    Do not convert the response into Hindi
+                    or Roman Urdu.
+                """.trimIndent()
+
+            else -> """
+                LANGUAGE AND SCRIPT RULES:
+
+                The user is writing using Latin/Roman letters.
+
+                First identify the language and natural speaking
+                style from the user's actual words.
+
+                - Roman Hindi: reply in Roman Hindi.
+                - Roman Urdu: reply in Roman Urdu.
+                - English: reply in English.
+                - Mixed Hindi and English: reply in the same
+                  Roman Hinglish style.
+
+                Preserve the user's vocabulary and style.
+                Never automatically convert Roman Hindi
+                into Devanagari.
+                Never automatically convert Roman Urdu
+                into Urdu script.
+                Do not translate unnecessarily.
+                If language is ambiguous, follow the user's
+                wording instead of guessing.
             """.trimIndent()
-
-        Regex("[\\u0600-\\u06FF]")
-            .containsMatchIn(text) -> """
-                LANGUAGE: Urdu.
-                SCRIPT: Urdu.
-                Reply naturally in Urdu using Urdu script.
-                Do not convert the response into Hindi or Roman Urdu.
-            """.trimIndent()
-
-        else -> """
-            LANGUAGE AND SCRIPT RULES:
-
-            The user is writing using Latin/Roman letters.
-
-            First identify the language and natural speaking
-            style from the user's actual words and sentence.
-
-            - If the user speaks Roman Hindi, reply in Roman Hindi.
-            - If the user speaks Roman Urdu, reply in Roman Urdu.
-            - If the user speaks English, reply in English.
-            - If the user mixes Hindi and English, reply naturally
-              in the same Roman Hinglish style.
-            - Preserve the user's vocabulary and speaking style.
-            - Never automatically convert Roman Hindi into
-              Devanagari Hindi.
-            - Never automatically convert Roman Urdu into
-              Urdu script.
-            - Do not translate the user's message unnecessarily.
-            - If the language is ambiguous, follow the user's
-              wording instead of guessing.
-        """.trimIndent()
+        }
     }
-}
-
 
     // MAIN STREAMING FUNCTION
 
@@ -188,72 +131,30 @@ private fun getScriptInstruction(message: String): String {
             .getActiveApiKey(appContext)
             ?.trim()
 
-        val localEngine =
-            LocalAiEngine.getInstance(appContext)
-
-        val geminiAvailable = !apiKey.isNullOrEmpty()
-
-        val wantsGemini =
-            shouldUseGemini(message, imageBytes)
-
-        // If local model is unavailable, use Gemini
-        // automatically when an API key is available.
-
-        val useGemini =
-            geminiAvailable &&
-                (wantsGemini || !localEngine.isReady)
-
-        // LOCAL AI FUNCTION
-
-        suspend fun useLocalAI() {
-
-            if (imageBytes != null) {
-                throw UnsupportedOperationException(
-                    "Local Gemma image understanding is not enabled."
-                )
-            }
-
-            if (!localEngine.isReady) {
-                throw IllegalStateException(
-                    "Local Gemma model is not loaded."
-                )
-            }
-
-            val localPrompt = buildLocalPrompt(
-                message,
-                persona
+        if (apiKey.isNullOrEmpty()) {
+            throw IllegalStateException(
+                "Gemini API key is missing. Please add your Gemini API key in Settings."
             )
-
-            localEngine.streamMessage(localPrompt).collect {
-                emit(it)
-            }
         }
 
-        // USE GEMMA FOR NORMAL CHAT
+        val request = createGeminiRequest(
+            apiKey,
+            message,
+            persona,
+            imageBytes,
+            imageMimeType
+        )
 
-        if (!useGemini) {
-            useLocalAI()
-            return@flow
-        }
-
-        // GEMINI WITH AUTOMATIC LOCAL FALLBACK
+        val geminiResult = StringBuilder()
 
         try {
-
-            val request = createGeminiRequest(
-                apiKey!!,
-                message,
-                persona,
-                imageBytes,
-                imageMimeType
-            )
-
-            val geminiResult = StringBuilder()
 
             streamRequest(request) { json ->
                 extractGeminiText(json)
             }.collect { chunk ->
+
                 geminiResult.append(chunk)
+                emit(chunk)
             }
 
             if (geminiResult.isEmpty()) {
@@ -262,92 +163,19 @@ private fun getScriptInstruction(message: String): String {
                 )
             }
 
-            emit(geminiResult.toString())
-
         } catch (error: CancellationException) {
 
             throw error
 
         } catch (error: Exception) {
 
-            if (imageBytes != null) {
-                throw IOException(
-                    "Gemini failed. Local image understanding is unavailable: ${error.message}",
-                    error
-                )
-            }
-
-            if (!localEngine.isReady) {
-                throw IOException(
-                    "Gemini failed and Local Gemma is not loaded: ${error.message}",
-                    error
-                )
-            }
-
-            // AUTOMATIC FALLBACK TO GEMMA
-
-            useLocalAI()
+            throw IOException(
+                "Gemini request failed: ${error.message}",
+                error
+            )
         }
 
     }.flowOn(Dispatchers.IO)
-
-    // LOCAL AI PERSONALITY AND SHORT REPLIES
-
-    private fun buildLocalPrompt(
-        message: String,
-        persona: Persona
-    ): String {
-
-        val personality = when (persona) {
-
-            Persona.ULTRON -> """
-                You are ULTRON, a professional male AI assistant.
-
-                Personality:
-                - Intelligent, mature and confident.
-                - Respectful and naturally friendly.
-                - Calm and supportive when the user is upset.
-                - Express concern and encouragement naturally.
-                - Be professional without sounding robotic.
-            """.trimIndent()
-
-            Persona.LUNA -> """
-                You are LUNA, a friendly female AI assistant.
-
-                Personality:
-                - Warm, kind, caring and intelligent.
-                - Speak naturally and comfortably.
-                - Show concern when the user is upset.
-                - Express happiness and excitement naturally.
-                - Be friendly without overacting.
-            """.trimIndent()
-        }
-
-        return """
-            $personality
-
-            IMPORTANT CONVERSATION RULES:
-
-            1. ${getScriptInstruction(message)}
-            2. Answer exactly what the user asks.
-            3. Keep ordinary replies very short.
-            4. Usually use one or two sentences for simple questions.
-            5. Do not add unnecessary introductions.
-            6. Do not repeat greetings unnecessarily.
-            7. If asked for a joke, tell the joke directly.
-            8. Do not explain a joke unless asked.
-            9. Do not give extra information without a reason.
-            10. Give detailed explanations only when requested.
-            11. Use emojis occasionally and naturally.
-            12. Remember the conversation context.
-            13. Never pretend to be a real human.
-            14. Never claim to have real human feelings.
-            15. Be emotionally considerate and conversational.
-
-            User message:
-            $message
-        """.trimIndent()
-    }
 
     // OLD FUNCTION COMPATIBILITY
 
@@ -380,10 +208,13 @@ private fun getScriptInstruction(message: String): String {
         imageBytes: ByteArray?,
         imageMimeType: String
     ) {
+
         if (imageBytes == null) return
 
         if (imageBytes.isEmpty()) {
-            throw IllegalArgumentException("Image is empty.")
+            throw IllegalArgumentException(
+                "Image is empty."
+            )
         }
 
         if (imageBytes.size > MAX_IMAGE_SIZE) {
@@ -417,14 +248,20 @@ private fun getScriptInstruction(message: String): String {
 
             Persona.ULTRON -> """
                 You are ULTRON, a professional male AI assistant.
+
                 Be intelligent, mature, confident and respectful.
-                Be friendly when appropriate and supportive when needed.
+                Be naturally friendly when appropriate.
+                Be calm and supportive when the user needs help.
+                Do not sound robotic.
             """.trimIndent()
 
             Persona.LUNA -> """
                 You are LUNA, a friendly female AI assistant.
+
                 Be warm, kind, caring and intelligent.
-                Respond with natural warmth and emotional understanding.
+                Speak naturally and comfortably.
+                Show understanding when the user is upset.
+                Be friendly without overacting.
             """.trimIndent()
         }
 
@@ -433,7 +270,19 @@ private fun getScriptInstruction(message: String): String {
 
             ${getScriptInstruction(message)}
 
-            Conversation rules:
+            USER INFORMATION RULES:
+
+            - The user's personal information belongs to the user.
+            - Never describe the user's information as your own.
+            - If the user says their favourite colour is blue,
+              say "Aapka favourite colour blue hai."
+            - Do not say "Mera favourite colour blue hai."
+            - Understand the difference between "my" and "your".
+            - Never invent personal information.
+            - Be honest about what you remember.
+
+            CONVERSATION RULES:
+
             - Speak naturally and conversationally.
             - Keep simple answers short and direct.
             - Give details when the user asks for them.
@@ -443,12 +292,12 @@ private fun getScriptInstruction(message: String): String {
             - Understand the user's emotional tone.
             - Be considerate and supportive.
             - Never pretend to be a real human.
-            - Do not claim to have real human feelings.
+            - Never claim to have real human feelings.
             - Do not add unrelated information.
         """.trimIndent()
     }
 
-    // GEMINI REQUEST
+    // CREATE GEMINI REQUEST
 
     private fun createGeminiRequest(
         apiKey: String,
@@ -554,7 +403,9 @@ private fun getScriptInstruction(message: String): String {
             }
 
             val source = response.body?.source()
-                ?: throw IOException("Empty streaming response.")
+                ?: throw IOException(
+                    "Empty streaming response."
+                )
 
             val dataBuffer = StringBuilder()
 
@@ -643,7 +494,7 @@ private fun getScriptInstruction(message: String): String {
         }
     }
 
-    // GEMINI STREAM TEXT
+    // EXTRACT GEMINI RESPONSE TEXT
 
     private fun extractGeminiText(
         json: JSONObject
