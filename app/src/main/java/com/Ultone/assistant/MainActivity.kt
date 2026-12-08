@@ -15,8 +15,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.ultone.assistant.components.BottomNavigationBar
 import com.ultone.assistant.data.AppPreferences
-import com.ultone.assistant.data.LocalAiEngine
-import com.ultone.assistant.data.ModelImportManager
 import com.ultone.assistant.data.Persona
 import com.ultone.assistant.screens.*
 import com.ultone.assistant.theme.UltronLunaTheme
@@ -49,27 +47,6 @@ fun UltronLunaApp() {
 
     val context = LocalContext.current
 
-    // Local Model Manager
-    val modelImportManager = remember(context) {
-        ModelImportManager(context)
-    }
-
-    // Automatically load Local AI Model on app startup
-    LaunchedEffect(Unit) {
-        try {
-            if (modelImportManager.isModelImported()) {
-
-                val modelFile =
-                    modelImportManager.getImportedModel()
-
-                LocalAiEngine.getInstance(context)
-                    .loadModel(modelFile.absolutePath)
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
     var currentPage by remember {
         mutableStateOf(AppPage.SPLASH)
     }
@@ -87,6 +64,7 @@ fun UltronLunaApp() {
     }
 
     // Splash Screen Transition
+
     LaunchedEffect(currentPage) {
         if (currentPage == AppPage.SPLASH) {
             delay(1800)
@@ -102,23 +80,27 @@ fun UltronLunaApp() {
     }
 
     // Save Persona
+
     fun updatePersona(persona: Persona) {
         selectedPersona = persona
         AppPreferences.savePersona(context, persona)
     }
 
     // Navigation
+
     fun navigate(page: AppPage) {
         currentPage = page
     }
 
     // Open Settings
+
     fun openSettings() {
         previousPage = currentPage
         currentPage = AppPage.SETTINGS
     }
 
     // Settings Back
+
     BackHandler(
         enabled = currentPage == AppPage.SETTINGS
     ) {
