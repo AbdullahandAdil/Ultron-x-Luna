@@ -50,8 +50,6 @@ fun AIProviderSettings() {
         mutableStateOf(false)
     }
 
-    // KEEP GEMINI AS THE ONLY CLOUD PROVIDER
-
     LaunchedEffect(Unit) {
         AIProviderPreferences.saveProvider(
             context,
@@ -86,7 +84,7 @@ fun AIProviderSettings() {
         )
 
         Text(
-            text = "Ultron x Luna uses Google Gemini for cloud AI and Gemma for offline AI.",
+            text = "Ultron x Luna uses Google Gemini for cloud AI.",
             color = ProviderMuted,
             fontSize = 11.sp,
             lineHeight = 16.sp
@@ -95,8 +93,6 @@ fun AIProviderSettings() {
         HorizontalDivider(
             color = Color(0xFF293B53)
         )
-
-        // GEMINI API KEY
 
         Text(
             text = "GOOGLE GEMINI API KEY",
@@ -199,24 +195,6 @@ fun AIProviderSettings() {
         HorizontalDivider(
             color = Color(0xFF293B53)
         )
-
-        // LOCAL GEMMA
-
-        Text(
-            text = "LOCAL GEMMA AI",
-            color = ProviderGold,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        Text(
-            text = "Gemma runs directly on your phone. No API key or internet connection is required for local text conversations.",
-            color = ProviderMuted,
-            fontSize = 11.sp,
-            lineHeight = 16.sp
-        )
-
-        // STATUS
 
         if (statusMessage.isNotBlank()) {
             Text(
