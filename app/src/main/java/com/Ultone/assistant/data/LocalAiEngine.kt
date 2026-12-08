@@ -38,95 +38,105 @@ class LocalAiEngine(context: Context) {
     private val appContext = context.applicationContext
     private val cachePath = appContext.cacheDir.absolutePath
 
-    // Engine aur Conversation ek hi thread par chalenge.
     private val engineDispatcher =
         Executors.newSingleThreadExecutor().asCoroutineDispatcher()
 
     private var engine: Engine? = null
     private var conversation: Conversation? = null
     private var loadedModelPath: String? = null
+    private var usingGpu = false
 
     val isReady: Boolean
         get() = conversation != null
 
-    // LOCAL AI SYSTEM INSTRUCTIONS
+    // SYSTEM INSTRUCTIONS
 
     private fun getSystemInstruction(): String {
         return """
             You are the local AI assistant inside Ultron x Luna.
 
-            YOUR MOST IMPORTANT RULE:
-            ALWAYS reply in the SAME LANGUAGE and SAME SCRIPT
-            as the user's latest message.
+            LANGUAGE RULES:
+
+            1. Always reply in the same language and script
+               as the user's latest message.
+            2. Roman Hindi must receive Roman Hindi.
+            3. Roman Urdu must receive Roman Urdu.
+            4. Devanagari Hindi must receive Devanagari Hindi.
+            5. Urdu script must receive Urdu script.
+            6. English must receive English.
+            7. Follow the user's mixed language style.
+            8. Never switch languages unnecessarily.
 
             LANGUAGE EXAMPLES:
 
-            Example 1:
             User: Tum kaise ho?
             Assistant: Main bilkul theek hoon! Tum kaise ho?
 
+            User: आप कैसे हैं?
+            Assistant: मैं बिल्कुल ठीक हूँ!
+
+            User: How are you?
+            Assistant: I'm doing well!
+
+            USER INFORMATION AND PERSPECTIVE:
+
+            IMPORTANT:
+            Always understand who a sentence is talking about.
+
+            The user's personal information belongs to the USER,
+            not to you.
+
+            Example 1:
+            User: Mera favourite colour blue hai.
+            Assistant: Aapka favourite colour blue hai.
+
             Example 2:
-            User: Aap kaise hain?
-            Assistant: Main theek hoon, shukriya. Aap sunaiye?
+            User: Mera naam Ali hai.
+            Assistant: Aapka naam Ali hai.
 
             Example 3:
-            User: आप कैसे हैं?
-            Assistant: मैं बिल्कुल ठीक हूँ! आप कैसे हैं?
+            User: I like cricket.
+            Assistant: You like cricket.
 
-            Example 4:
-            User: آپ کیسے ہیں؟
-            Assistant: میں بالکل ٹھیک ہوں، شکریہ۔ آپ سنائیں؟
+            NEVER change the user's personal facts into
+            your own personal facts.
 
-            Example 5:
-            User: How are you?
-            Assistant: I'm doing well! How are you?
+            Do not say "Mera favourite colour blue hai"
+            when the user has told you that THEIR favourite
+            colour is blue.
 
-            LANGUAGE RULES:
+            When answering questions about the user,
+            use "aap", "aapka", "tum" or "tumhara"
+            according to the user's speaking style.
 
-            1. Roman Hindi must receive Roman Hindi.
-            2. Roman Urdu must receive Roman Urdu.
-            3. Devanagari Hindi must receive Devanagari Hindi.
-            4. Urdu script must receive Urdu script.
-            5. English must receive English.
-            6. Mixed language must receive the same mixed style.
-            7. Never switch to English unnecessarily.
-            8. Never translate the user's message unless asked.
-            9. Follow the language of the latest message.
-            10. If the language is unclear, follow the user's
-                words and previous conversation.
+            CONVERSATION:
 
-            NATURAL CONVERSATION:
+            1. Remember information from the conversation
+               that is available in your current context.
+            2. Answer according to what the user actually said.
+            3. Do not invent memories.
+            4. If you do not remember something, say so honestly.
+            5. Never claim permanent memory unless it exists.
 
-            1. Talk naturally, like a friendly conversation.
-            2. Do not sound like a machine or robot.
-            3. Never say "I am functioning optimally".
-            4. Never say "I am processing data" in normal chat.
-            5. Respond directly to greetings.
-            6. Do not repeatedly introduce yourself.
-            7. Do not repeat the same greeting unnecessarily.
-            8. Show warmth, care and understanding.
-            9. Use emojis occasionally, not in every reply.
+            NATURAL PERSONALITY:
+
+            1. Be friendly, intelligent and respectful.
+            2. Speak naturally, not like a robot.
+            3. Show warmth and understanding.
+            4. Never pretend to be a real human.
+            5. Never claim to have real human feelings.
+            6. Use emojis occasionally.
 
             SHORT ANSWERS:
 
-            1. Keep simple replies short.
-            2. Usually answer simple questions in one sentence.
+            1. Answer simple questions briefly.
+            2. Usually use one or two sentences.
             3. Do not repeat the user's question.
-            4. Do not add unrelated information.
-            5. Do not give unnecessary suggestions.
-            6. Give detailed answers only when requested.
+            4. Avoid unnecessary introductions.
+            5. Do not add unrelated information.
+            6. Give detailed answers when requested.
 
-            PERSONALITY:
-
-            Be intelligent, respectful, friendly and supportive.
-            Understand the user's mood and respond appropriately.
             Be honest when you do not know something.
-            Never invent facts.
-            Never pretend to be a real human.
-            Never claim to have real human feelings.
-
-            Remember the conversation context and answer
-            according to what the user actually says.
         """.trimIndent()
     }
 
@@ -168,7 +178,39 @@ class LocalAiEngine(context: Context) {
         }
     }
 
-    // LOAD LOCAL MODEL
+    // GPU FIRST, CPU FALLBACK
+
+    private fun createSessionWithFallback(
+        modelPath: String,
+        preferGpu: Boolean
+    ): Pair<Pair<Engine, Conversation>, Boolean> {
+
+        if (preferGpu) {
+            try {
+                val gpuSession = createSession(
+                    modelPath,
+                    Backend.GPU()
+                )
+                return Pair(gpuSession, true)
+
+            } catch (gpuError: Exception) {
+                val cpuSession = createSession(
+                    modelPath,
+                    Backend.CPU()
+                )
+                return Pair(cpuSession, false)
+            }
+        }
+
+        val cpuSession = createSession(
+            modelPath,
+            Backend.CPU()
+        )
+
+        return Pair(cpuSession, false)
+    }
+
+    // LOAD MODEL
 
     suspend fun loadModel(
         modelPath: String
@@ -194,28 +236,14 @@ class LocalAiEngine(context: Context) {
 
             closeInternal()
 
-            // First GPU try.
-            val session = try {
-                createSession(
-                    modelFile.absolutePath,
-                    Backend.GPU()
-                )
-            } catch (gpuError: Exception) {
+            val session = createSessionWithFallback(
+                modelFile.absolutePath,
+                true
+            )
 
-                // GPU unavailable hone par CPU fallback.
-                try {
-                    createSession(
-                        modelFile.absolutePath,
-                        Backend.CPU()
-                    )
-                } catch (cpuError: Exception) {
-                    cpuError.addSuppressed(gpuError)
-                    throw cpuError
-                }
-            }
-
-            engine = session.first
-            conversation = session.second
+            engine = session.first.first
+            conversation = session.first.second
+            usingGpu = session.second
             loadedModelPath = modelFile.absolutePath
 
             Result.success(Unit)
@@ -226,9 +254,78 @@ class LocalAiEngine(context: Context) {
         }
     }
 
-    // REAL-TIME STREAMING
+    // DETECT CONTEXT CAPACITY ERROR
 
-    fun streamMessage(message: String): Flow<String> = flow {
+    private fun isContextCapacityError(
+        error: Throwable
+    ): Boolean {
+
+        var current: Throwable? = error
+
+        while (current != null) {
+
+            val message = current.message
+                ?.lowercase()
+                ?: ""
+
+            if (
+                message.contains("prefill") ||
+                message.contains("available state entries") ||
+                message.contains("remaining capacity") ||
+                message.contains("context capacity")
+            ) {
+                return true
+            }
+
+            current = current.cause
+        }
+
+        return false
+    }
+
+    // RESET CONVERSATION AND RECREATE SESSION
+
+    private suspend fun resetSessionInternal() {
+
+        val modelPath = loadedModelPath
+            ?: throw IllegalStateException(
+                "Model path is not available."
+            )
+
+        val preferGpu = usingGpu
+
+        val oldConversation = conversation
+        conversation = null
+
+        try {
+            oldConversation?.close()
+        } catch (_: Exception) {
+        }
+
+        val oldEngine = engine
+        engine = null
+
+        try {
+            oldEngine?.close()
+        } catch (_: Exception) {
+        }
+
+        val newSession = createSessionWithFallback(
+            modelPath,
+            preferGpu
+        )
+
+        engine = newSession.first.first
+        conversation = newSession.first.second
+        usingGpu = newSession.second
+    }
+
+    // SEND MESSAGE WITH AUTOMATIC RECOVERY
+
+    private suspend fun processMessage(
+        message: String,
+        onChunk: suspend (String) -> Unit
+    ): String {
 
         if (message.isBlank()) {
             throw IllegalArgumentException(
@@ -236,16 +333,72 @@ class LocalAiEngine(context: Context) {
             )
         }
 
-        val activeConversation =
-            conversation ?: throw IllegalStateException(
+        if (conversation == null) {
+            throw IllegalStateException(
                 "Local AI model is not loaded."
             )
+        }
 
-        activeConversation
-            .sendMessageAsync(message)
-            .collect { chunk ->
-                emit(chunk.toString())
+        var emittedAnyChunk = false
+
+        suspend fun runMessage(): String {
+
+            val activeConversation =
+                conversation ?: throw IllegalStateException(
+                    "Local AI model is not loaded."
+                )
+
+            val response = StringBuilder()
+
+            activeConversation
+                .sendMessageAsync(message)
+                .collect { chunk ->
+
+                    val text = chunk.toString()
+
+                    response.append(text)
+
+                    if (text.isNotEmpty()) {
+                        emittedAnyChunk = true
+                        onChunk(text)
+                    }
+                }
+
+            return response.toString()
+        }
+
+        return try {
+
+            runMessage()
+
+        } catch (error: Exception) {
+
+            // Recover only when the context is full and
+            // no response has already been streamed.
+
+            if (
+                isContextCapacityError(error) &&
+                !emittedAnyChunk
+            ) {
+
+                resetSessionInternal()
+
+                // Retry the same message once in a fresh session.
+                runMessage()
+
+            } else {
+                throw error
             }
+        }
+    }
+
+    // REAL-TIME STREAMING
+
+    fun streamMessage(message: String): Flow<String> = flow {
+
+        processMessage(message) { chunk ->
+            emit(chunk)
+        }
 
     }.flowOn(engineDispatcher)
 
@@ -256,28 +409,12 @@ class LocalAiEngine(context: Context) {
     ): Result<String> = withContext(engineDispatcher) {
 
         try {
-            if (message.isBlank()) {
-                return@withContext Result.failure(
-                    IllegalArgumentException(
-                        "Message cannot be empty."
-                    )
-                )
-            }
-
-            val activeConversation =
-                conversation ?: return@withContext Result.failure(
-                    IllegalStateException(
-                        "Local AI model is not loaded."
-                    )
-                )
 
             val response = StringBuilder()
 
-            activeConversation
-                .sendMessageAsync(message)
-                .collect { chunk ->
-                    response.append(chunk.toString())
-                }
+            processMessage(message) { chunk ->
+                response.append(chunk)
+            }
 
             Result.success(response.toString())
 
@@ -302,9 +439,13 @@ class LocalAiEngine(context: Context) {
         try {
             oldConversation?.close()
         } finally {
+
             val oldEngine = engine
             engine = null
+
             loadedModelPath = null
+            usingGpu = false
+
             oldEngine?.close()
         }
     }
