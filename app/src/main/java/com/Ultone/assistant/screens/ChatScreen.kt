@@ -304,7 +304,7 @@ fun ChatScreen(
         }
     }
 
-    // SEND MESSAGE WITH PROVIDER-SPECIFIC DISPLAY
+    // SEND MESSAGE - GEMINI ONLY
 
     fun sendMessage() {
 
@@ -357,8 +357,6 @@ fun ChatScreen(
 
             try {
 
-                val localMode = AIService.isLocalMode(context)
-
                 AIService.streamReply(
                     context = context,
                     message = userMessage,
@@ -367,40 +365,23 @@ fun ChatScreen(
                     imageMimeType = mimeToSend
                 ).collect { chunk ->
 
-                    if (localMode) {
+                    val pieces = Regex(
+                        "\\S+\\s*|\\s+"
+                    ).findAll(chunk).map {
+                        it.value
+                    }
 
-                        // GEMMA: DISPLAY IMMEDIATELY
+                    for (piece in pieces) {
 
                         val currentMessage =
                             messages[aiMessageIndex]
 
                         messages[aiMessageIndex] =
                             currentMessage.copy(
-                                text = currentMessage.text + chunk
+                                text = currentMessage.text + piece
                             )
 
-                    } else {
-
-                        // CLOUD: DISPLAY WORD BY WORD
-
-                        val pieces = Regex(
-                            "\\S+\\s*|\\s+"
-                        ).findAll(chunk).map {
-                            it.value
-                        }
-
-                        for (piece in pieces) {
-
-                            val currentMessage =
-                                messages[aiMessageIndex]
-
-                            messages[aiMessageIndex] =
-                                currentMessage.copy(
-                                    text = currentMessage.text + piece
-                                )
-
-                            delay(35L)
-                        }
+                        delay(35L)
                     }
                 }
 
