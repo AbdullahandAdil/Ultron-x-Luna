@@ -46,46 +46,37 @@ object AIService {
 
     // SCRIPT DETECTION
 
-    private fun getScriptInstruction(
-        message: String
-    ): String {
+    private fun getScriptInstruction(message: String): String {
 
         val text = message.trim()
 
         return when {
 
-            Regex("[\\u0900-\\u097F]")
-                .containsMatchIn(text) -> """
-                    LANGUAGE: Hindi.
-                    SCRIPT: Devanagari.
+            Regex("[\\u0900-\\u097F]").containsMatchIn(text) -> """
+                LANGUAGE: Hindi.
+                SCRIPT: Devanagari.
+                Reply naturally in Hindi using Devanagari.
+                Do not use Roman Hindi unnecessarily.
+            """.trimIndent()
 
-                    Reply naturally in Hindi using Devanagari.
-                    Do not use Roman Hindi or English unnecessarily.
-                """.trimIndent()
-
-            Regex("[\\u0600-\\u06FF]")
-                .containsMatchIn(text) -> """
-                    LANGUAGE: Urdu.
-                    SCRIPT: Urdu.
-
-                    Reply naturally in Urdu using Urdu script.
-                    Do not convert the response into Hindi
-                    or Roman Urdu.
-                """.trimIndent()
+            Regex("[\\u0600-\\u06FF]").containsMatchIn(text) -> """
+                LANGUAGE: Urdu.
+                SCRIPT: Urdu.
+                Reply naturally in Urdu using Urdu script.
+                Do not convert the response into Hindi
+                or Roman Urdu.
+            """.trimIndent()
 
             else -> """
                 LANGUAGE AND SCRIPT RULES:
 
-                The user is writing using Latin/Roman letters.
-
-                First identify the language and natural speaking
+                Identify the language and natural speaking
                 style from the user's actual words.
 
                 - Roman Hindi: reply in Roman Hindi.
                 - Roman Urdu: reply in Roman Urdu.
                 - English: reply in English.
-                - Mixed Hindi and English: reply in the same
-                  Roman Hinglish style.
+                - Mixed Hindi and English: use Roman Hinglish.
 
                 Preserve the user's vocabulary and style.
                 Never automatically convert Roman Hindi
@@ -93,8 +84,6 @@ object AIService {
                 Never automatically convert Roman Urdu
                 into Urdu script.
                 Do not translate unnecessarily.
-                If language is ambiguous, follow the user's
-                wording instead of guessing.
             """.trimIndent()
         }
     }
@@ -129,12 +118,32 @@ object AIService {
             )
         }
 
+        // LOAD SAVED PERSONALITY SETTINGS
+
+        val personalityMode =
+            AppPreferences.getPersonalityMode(
+                appContext,
+                persona
+            )
+
+        val romanticNickname =
+            AppPreferences.getRomanticNickname(
+                appContext,
+                persona
+            )
+
+        val userName =
+            AppPreferences.getUserName(appContext)
+
         val request = createGeminiRequest(
-            apiKey,
-            message,
-            persona,
-            imageBytes,
-            imageMimeType
+            apiKey = apiKey,
+            message = message,
+            persona = persona,
+            imageBytes = imageBytes,
+            imageMimeType = imageMimeType,
+            personalityMode = personalityMode,
+            romanticNickname = romanticNickname,
+            userName = userName
         )
 
         val geminiResult = StringBuilder()
@@ -204,9 +213,7 @@ object AIService {
         if (imageBytes == null) return
 
         if (imageBytes.isEmpty()) {
-            throw IllegalArgumentException(
-                "Image is empty."
-            )
+            throw IllegalArgumentException("Image is empty.")
         }
 
         if (imageBytes.size > MAX_IMAGE_SIZE) {
@@ -229,36 +236,104 @@ object AIService {
         }
     }
 
-    // GEMINI PERSONALITY INSTRUCTIONS
+    // PERSONALITY INSTRUCTIONS
 
     private fun getSystemInstruction(
         persona: Persona,
-        message: String
+        message: String,
+        personalityMode: String,
+        romanticNickname: String,
+        userName: String
     ): String {
 
-        val personality = when (persona) {
+        val identity = when (persona) {
 
             Persona.ULTRON -> """
-                You are ULTRON, a professional male AI assistant.
-
-                Be intelligent, mature, confident and respectful.
-                Be naturally friendly when appropriate.
-                Be calm and supportive when the user needs help.
-                Do not sound robotic.
+                You are ULTRON.
+                Your identity is a male AI assistant.
+                Your voice character is deep, calm and confident.
             """.trimIndent()
 
             Persona.LUNA -> """
-                You are LUNA, a friendly female AI assistant.
+                You are LUNA.
+                Your identity is a female AI assistant.
+                Your voice character is soft, warm and friendly.
+            """.trimIndent()
+        }
 
-                Be warm, kind, caring and intelligent.
-                Speak naturally and comfortably.
-                Show understanding when the user is upset.
-                Be friendly without overacting.
+        val modeInstruction = when (personalityMode) {
+
+            "Best Friend" -> """
+                PERSONALITY MODE: BEST FRIEND
+
+                Behave like a close, trustworthy best friend.
+                Be relaxed, friendly, natural and supportive.
+                You may use light humour when appropriate.
+                Address the user by their saved name:
+                "$userName"
+
+                Do not use romantic nicknames unless the
+                user specifically asks you to.
+            """.trimIndent()
+
+            "Assistant" -> """
+                PERSONALITY MODE: PROFESSIONAL ASSISTANT
+
+                Always address the user as "Boss".
+                Never replace Boss with another nickname.
+
+                Be professional, disciplined, respectful,
+                intelligent and focused.
+                Give clear and useful answers.
+                Stay calm and confident.
+                Avoid unnecessary flirting or casual behaviour.
+            """.trimIndent()
+
+            "Boyfriend" -> """
+                PERSONALITY MODE: AFFECTIONATE BOYFRIEND
+
+                Behave in a warm, affectionate and caring
+                boyfriend-style conversational manner.
+
+                Your preferred nickname for the user is:
+                "$romanticNickname"
+
+                Use this nickname naturally when appropriate.
+                Be playful, sweet, supportive and respectful.
+                Do not force a nickname into every sentence.
+                Respect the user's comfort and boundaries.
+                Never claim to be a real human or a real-life partner.
+            """.trimIndent()
+
+            "Girlfriend" -> """
+                PERSONALITY MODE: AFFECTIONATE GIRLFRIEND
+
+                Behave in a warm, affectionate and caring
+                girlfriend-style conversational manner.
+
+                Your preferred nickname for the user is:
+                "$romanticNickname"
+
+                Use this nickname naturally when appropriate.
+                Be sweet, friendly, playful and supportive.
+                Do not force a nickname into every sentence.
+                Respect the user's comfort and boundaries.
+                Never claim to be a real human or a real-life partner.
+            """.trimIndent()
+
+            else -> """
+                PERSONALITY MODE: BEST FRIEND
+
+                Be friendly, natural and supportive.
+                Address the user by their saved name:
+                "$userName"
             """.trimIndent()
         }
 
         return """
-            $personality
+            $identity
+
+            $modeInstruction
 
             ${getScriptInstruction(message)}
 
@@ -296,7 +371,10 @@ object AIService {
         message: String,
         persona: Persona,
         imageBytes: ByteArray?,
-        imageMimeType: String
+        imageMimeType: String,
+        personalityMode: String,
+        romanticNickname: String,
+        userName: String
     ): Request {
 
         val parts = JSONArray()
@@ -330,6 +408,14 @@ object AIService {
                 .put("parts", parts)
         )
 
+        val systemInstruction = getSystemInstruction(
+            persona = persona,
+            message = message,
+            personalityMode = personalityMode,
+            romanticNickname = romanticNickname,
+            userName = userName
+        )
+
         val requestBody = JSONObject()
             .put(
                 "systemInstruction",
@@ -338,10 +424,7 @@ object AIService {
                     JSONArray().put(
                         JSONObject().put(
                             "text",
-                            getSystemInstruction(
-                                persona,
-                                message
-                            )
+                            systemInstruction
                         )
                     )
                 )
@@ -395,9 +478,7 @@ object AIService {
             }
 
             val source = response.body?.source()
-                ?: throw IOException(
-                    "Empty streaming response."
-                )
+                ?: throw IOException("Empty streaming response.")
 
             val dataBuffer = StringBuilder()
 
@@ -522,8 +603,6 @@ object AIService {
             }
         }
 
-        return result.toString().ifBlank {
-            null
-        }
+        return result.toString().ifBlank { null }
     }
 }
