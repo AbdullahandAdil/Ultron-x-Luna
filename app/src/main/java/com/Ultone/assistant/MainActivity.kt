@@ -19,6 +19,7 @@ import com.ultone.assistant.data.Persona
 import com.ultone.assistant.screens.*
 import com.ultone.assistant.theme.UltronLunaTheme
 import kotlinx.coroutines.delay
+import java.io.File
 
 enum class AppPage {
     SPLASH, CUSTOMIZE, HOME, CHAT, AGENTS, HISTORY, ABOUT, SETTINGS
@@ -46,6 +47,16 @@ class MainActivity : ComponentActivity() {
 fun UltronLunaApp() {
 
     val context = LocalContext.current
+
+    // Remove old Local AI model files once when the app starts.
+    LaunchedEffect(Unit) {
+        runCatching {
+            File(
+                context.filesDir,
+                "local_models"
+            ).deleteRecursively()
+        }
+    }
 
     var currentPage by remember {
         mutableStateOf(AppPage.SPLASH)
