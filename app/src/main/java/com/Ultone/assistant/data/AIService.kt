@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -95,7 +96,8 @@ object AIService {
         message: String,
         persona: Persona,
         imageBytes: ByteArray? = null,
-        imageMimeType: String = "image/jpeg"
+        imageMimeType: String = "image/jpeg",
+        onCallCreated: ((Call) -> Unit)? = null
     ): Flow<String> = flow {
 
         if (message.isBlank() && imageBytes == null) {
@@ -150,7 +152,10 @@ object AIService {
 
         try {
 
-            streamRequest(request) { json ->
+            streamRequest(
+                request = request,
+                onCallCreated = onCallCreated
+            ) { json ->
                 extractGeminiText(json)
             }.collect { chunk ->
 
@@ -452,10 +457,17 @@ object AIService {
 
     private fun streamRequest(
         request: Request,
+        onCallCreated: ((Call) -> Unit)? = null,
         extractText: (JSONObject) -> String?
     ): Flow<String> = flow {
 
-        client.newCall(request).execute().use { response ->
+        val call = client.newCall(request)
+
+        // SHARE ACTIVE CALL WITH CHATSCREEN
+
+        onCallCreated?.invoke(call)
+
+        call.execute().use { response ->
 
             if (!response.isSuccessful) {
 
