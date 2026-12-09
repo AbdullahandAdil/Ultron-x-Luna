@@ -12,7 +12,7 @@ object AppPreferences {
     private const val KEY_PERSONA = "selected_persona"
     private const val KEY_SETUP_COMPLETE = "setup_complete"
 
-    // New settings keys
+    // General settings
     private const val KEY_LANGUAGE = "app_language"
     private const val KEY_VOICE_ENABLED = "voice_enabled"
     private const val KEY_VOICE_PERSONALITY = "voice_personality"
@@ -101,7 +101,10 @@ object AppPreferences {
 
     // VOICE PERSONALITY
 
-    fun saveVoicePersonality(context: Context, personality: String) {
+    fun saveVoicePersonality(
+        context: Context,
+        personality: String
+    ) {
         preferences(context)
             .edit()
             .putString(KEY_VOICE_PERSONALITY, personality)
@@ -112,6 +115,64 @@ object AppPreferences {
         return preferences(context)
             .getString(KEY_VOICE_PERSONALITY, "Automatic")
             ?: "Automatic"
+    }
+
+    // PERSONALITY MODES
+    // ULTRON aur LUNA ki settings alag save hongi.
+
+    private fun personalityKey(persona: Persona): String {
+        return "personality_mode_${persona.name.lowercase()}"
+    }
+
+    fun savePersonalityMode(
+        context: Context,
+        persona: Persona,
+        mode: String
+    ) {
+        preferences(context)
+            .edit()
+            .putString(personalityKey(persona), mode)
+            .apply()
+    }
+
+    fun getPersonalityMode(
+        context: Context,
+        persona: Persona
+    ): String {
+        return preferences(context)
+            .getString(
+                personalityKey(persona),
+                "Best Friend"
+            ) ?: "Best Friend"
+    }
+
+    // ROMANTIC NICKNAME
+    // ULTRON aur LUNA ke nicknames bhi alag rahenge.
+
+    private fun nicknameKey(persona: Persona): String {
+        return "romantic_nickname_${persona.name.lowercase()}"
+    }
+
+    fun saveRomanticNickname(
+        context: Context,
+        persona: Persona,
+        nickname: String
+    ) {
+        preferences(context)
+            .edit()
+            .putString(nicknameKey(persona), nickname)
+            .apply()
+    }
+
+    fun getRomanticNickname(
+        context: Context,
+        persona: Persona
+    ): String {
+        return preferences(context)
+            .getString(
+                nicknameKey(persona),
+                "Jaan"
+            ) ?: "Jaan"
     }
 
     // CLEAR ALL PREFERENCES
