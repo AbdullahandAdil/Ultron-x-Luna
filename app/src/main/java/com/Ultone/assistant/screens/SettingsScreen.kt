@@ -47,30 +47,51 @@ fun SettingsScreen(
         mutableStateOf(AppPreferences.getVoicePersonality(context))
     }
 
-    var languageExpanded by remember {
-        mutableStateOf(false)
+    var languageExpanded by remember { mutableStateOf(false) }
+    var modeExpanded by remember { mutableStateOf(false) }
+    var nicknameExpanded by remember { mutableStateOf(false) }
+
+    var personalityMode by remember(selectedPersona) {
+        mutableStateOf(
+            AppPreferences.getPersonalityMode(context, selectedPersona)
+        )
     }
 
-    val languages = listOf(
-        "Auto",
-        "English",
-        "Hindi",
-        "Urdu",
-        "Arabic"
+    var romanticNickname by remember(selectedPersona) {
+        mutableStateOf(
+            AppPreferences.getRomanticNickname(context, selectedPersona)
+        )
+    }
+
+    val languages = listOf("Auto", "English", "Hindi", "Urdu", "Arabic")
+
+    val personalityModes = if (selectedPersona == Persona.ULTRON) {
+        listOf("Best Friend", "Assistant", "Boyfriend")
+    } else {
+        listOf("Best Friend", "Assistant", "Girlfriend")
+    }
+
+    val nicknames = listOf(
+        "Jaan",
+        "Baby",
+        "Babu",
+        "Sweetheart",
+        "Kuchu-Puchu"
     )
+
+    val romanticMode = if (selectedPersona == Persona.ULTRON) {
+        "Boyfriend"
+    } else {
+        "Girlfriend"
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(SettingsDark)
             .verticalScroll(rememberScrollState())
-            .padding(
-                horizontal = 18.dp,
-                vertical = 20.dp
-            )
+            .padding(horizontal = 18.dp, vertical = 20.dp)
     ) {
-
-        // HEADER
 
         Text(
             text = "SETTINGS",
@@ -96,14 +117,13 @@ fun SettingsScreen(
 
         SettingsCard(
             title = "Active Assistant",
-            description = "Choose which commander controls your assistant"
+            description = "Choose which assistant you want to use"
         ) {
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-
                 PersonaButton(
                     name = "ULTRON",
                     selected = selectedPersona == Persona.ULTRON,
@@ -127,9 +147,9 @@ fun SettingsScreen(
 
             Text(
                 text = if (selectedPersona == Persona.ULTRON)
-                    "ULTRON • Professional Mode"
+                    "ULTRON • Male Assistant"
                 else
-                    "LUNA • Friendly Mode",
+                    "LUNA • Female Assistant",
                 color = if (selectedPersona == Persona.ULTRON)
                     SettingsCyan
                 else
@@ -137,6 +157,151 @@ fun SettingsScreen(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             )
+        }
+
+        // PERSONALITY MODE
+
+        SettingsCard(
+            title = "${selectedPersona.name} Personality Mode",
+            description = "Choose how your assistant should behave"
+        ) {
+
+            Box {
+                OutlinedButton(
+                    onClick = { modeExpanded = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = SettingsGold
+                    )
+                ) {
+                    Text(
+                        text = "$personalityMode     ▼",
+                        fontSize = 13.sp
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = modeExpanded,
+                    onDismissRequest = { modeExpanded = false },
+                    modifier = Modifier.background(SettingsCard)
+                ) {
+                    personalityModes.forEach { option ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(option, color = SettingsText)
+                            },
+                            onClick = {
+                                personalityMode = option
+                                AppPreferences.savePersonalityMode(
+                                    context,
+                                    selectedPersona,
+                                    option
+                                )
+                                modeExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            val modeDescription = when (personalityMode) {
+                "Best Friend" ->
+                    "Friendly, natural and casual. Uses your Customize Screen name."
+                "Assistant" ->
+                    "Professional, disciplined and respectful. Always calls you Boss."
+                else ->
+                    if (selectedPersona == Persona.ULTRON)
+                        "Affectionate boyfriend personality. Uses your chosen nickname."
+                    else
+                        "Affectionate girlfriend personality. Uses your chosen nickname."
+            }
+
+            Text(
+                text = modeDescription,
+                color = SettingsMuted,
+                fontSize = 11.sp
+            )
+
+            if (personalityMode == romanticMode) {
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "Romantic Nickname",
+                    color = SettingsText,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Spacer(modifier = Modifier.height(7.dp))
+
+                Box {
+                    OutlinedButton(
+                        onClick = { nicknameExpanded = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = SettingsGold
+                        )
+                    ) {
+                        Text(
+                            text = "$romanticNickname     ▼",
+                            fontSize = 13.sp
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = nicknameExpanded,
+                        onDismissRequest = { nicknameExpanded = false },
+                        modifier = Modifier.background(SettingsCard)
+                    ) {
+                        nicknames.forEach { nickname ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(nickname, color = SettingsText)
+                                },
+                                onClick = {
+                                    romanticNickname = nickname
+                                    AppPreferences.saveRomanticNickname(
+                                        context,
+                                        selectedPersona,
+                                        nickname
+                                    )
+                                    nicknameExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = romanticNickname,
+                    onValueChange = {
+                        romanticNickname = it
+                        AppPreferences.saveRomanticNickname(
+                            context,
+                            selectedPersona,
+                            it
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Or type your own nickname") },
+                    placeholder = { Text("Enter nickname") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = SettingsText,
+                        unfocusedTextColor = SettingsText,
+                        focusedBorderColor = SettingsGold,
+                        unfocusedBorderColor = SettingsBorder,
+                        focusedLabelColor = SettingsGold,
+                        unfocusedLabelColor = SettingsMuted,
+                        cursorColor = SettingsGold
+                    )
+                )
+            }
         }
 
         // VOICE
@@ -153,7 +318,6 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-
                 Text(
                     text = if (voiceEnabled)
                         "Voice Enabled"
@@ -167,10 +331,7 @@ fun SettingsScreen(
                     checked = voiceEnabled,
                     onCheckedChange = {
                         voiceEnabled = it
-                        AppPreferences.saveVoiceEnabled(
-                            context,
-                            it
-                        )
+                        AppPreferences.saveVoiceEnabled(context, it)
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = SettingsDark,
@@ -182,34 +343,27 @@ fun SettingsScreen(
 
         SettingsCard(
             title = "Voice Personality",
-            description = "Choose the preferred voice style"
+            description = if (selectedPersona == Persona.ULTRON)
+                "ULTRON is designed for a deep, calm voice"
+            else
+                "LUNA is designed for a soft, friendly voice"
         ) {
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-
-                listOf(
-                    "Automatic",
-                    "Deep",
-                    "Soft"
-                ).forEach { option ->
-
+                listOf("Automatic", "Deep", "Soft").forEach { option ->
                     FilterChip(
                         selected = voicePersonality == option,
                         onClick = {
                             voicePersonality = option
-
                             AppPreferences.saveVoicePersonality(
                                 context,
                                 option
                             )
                         },
                         label = {
-                            Text(
-                                text = option,
-                                fontSize = 11.sp
-                            )
+                            Text(option, fontSize = 11.sp)
                         },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = SettingsGold,
@@ -231,49 +385,29 @@ fun SettingsScreen(
         ) {
 
             Box {
-
                 OutlinedButton(
-                    onClick = {
-                        languageExpanded = true
-                    },
+                    onClick = { languageExpanded = true },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = SettingsGold
                     )
                 ) {
-
-                    Text(
-                        text = "$language     ▼",
-                        fontSize = 13.sp
-                    )
+                    Text("$language     ▼", fontSize = 13.sp)
                 }
 
                 DropdownMenu(
                     expanded = languageExpanded,
-                    onDismissRequest = {
-                        languageExpanded = false
-                    },
+                    onDismissRequest = { languageExpanded = false },
                     modifier = Modifier.background(SettingsCard)
                 ) {
-
                     languages.forEach { option ->
-
                         DropdownMenuItem(
                             text = {
-                                Text(
-                                    text = option,
-                                    color = SettingsText
-                                )
+                                Text(option, color = SettingsText)
                             },
                             onClick = {
-
                                 language = option
-
-                                AppPreferences.saveLanguage(
-                                    context,
-                                    option
-                                )
-
+                                AppPreferences.saveLanguage(context, option)
                                 languageExpanded = false
                             }
                         )
@@ -304,7 +438,6 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-
                 Text(
                     text = "Currently Active",
                     color = SettingsGold,
@@ -368,19 +501,11 @@ fun SettingsScreen(
             description = "Your personal AI assistant"
         ) {
 
-            SettingsInfoRow(
-                "V",
-                "Version",
-                "1.0.0"
-            )
+            SettingsInfoRow("V", "Version", "1.0.0")
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            SettingsInfoRow(
-                "A",
-                "Platform",
-                "Android"
-            )
+            SettingsInfoRow("A", "Platform", "Android")
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -399,9 +524,7 @@ fun SettingsScreen(
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 2.sp,
-            modifier = Modifier.align(
-                Alignment.CenterHorizontally
-            )
+            modifier = Modifier.align(Alignment.CenterHorizontally)
         )
 
         Spacer(modifier = Modifier.height(15.dp))
@@ -412,17 +535,13 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsHeading(title: String) {
-
     Text(
         text = title,
         color = SettingsGold,
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 1.8.sp,
-        modifier = Modifier.padding(
-            top = 19.dp,
-            bottom = 10.dp
-        )
+        modifier = Modifier.padding(top = 19.dp, bottom = 10.dp)
     )
 }
 
@@ -434,7 +553,6 @@ private fun SettingsCard(
     description: String,
     content: @Composable ColumnScope.() -> Unit
 ) {
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -450,7 +568,6 @@ private fun SettingsCard(
             )
             .padding(15.dp)
     ) {
-
         Text(
             text = title,
             color = SettingsText,
@@ -482,7 +599,6 @@ private fun PersonaButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-
     OutlinedButton(
         onClick = onClick,
         modifier = modifier.height(46.dp),
@@ -499,12 +615,8 @@ private fun PersonaButton(
             if (selected) color else SettingsBorder
         )
     ) {
-
         Text(
-            text = if (selected)
-                "✓ $name"
-            else
-                name,
+            text = if (selected) "✓ $name" else name,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold
         )
@@ -519,12 +631,10 @@ private fun SettingsInfoRow(
     title: String,
     description: String
 ) {
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top
     ) {
-
         Box(
             modifier = Modifier
                 .size(28.dp)
@@ -534,7 +644,6 @@ private fun SettingsInfoRow(
                 ),
             contentAlignment = Alignment.Center
         ) {
-
             Text(
                 text = symbol,
                 color = SettingsGold,
@@ -545,10 +654,7 @@ private fun SettingsInfoRow(
 
         Spacer(modifier = Modifier.width(10.dp))
 
-        Column(
-            modifier = Modifier.weight(1f)
-        ) {
-
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 color = SettingsText,
