@@ -36,14 +36,6 @@ object AIService {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    // GEMINI ONLY MODE
-
-    fun isLocalMode(context: Context): Boolean {
-        // Legacy compatibility function.
-        // Local AI has been removed.
-        return false
-    }
-
     fun isGeminiConfigured(context: Context): Boolean {
         val apiKey = AIProviderPreferences
             .getActiveApiKey(context.applicationContext)
