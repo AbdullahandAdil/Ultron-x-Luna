@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -35,12 +36,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ultone.assistant.data.AIService
+import com.ultone.assistant.data.AppPreferences
 import com.ultone.assistant.data.Persona
+import com.ultone.assistant.voice.StreamingSpeech
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import okhttp3.Call
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 
 private val ChatGold = Color(0xFFD9AE50)
 private val ChatDark = Color(0xFF080B14)
@@ -142,6 +149,18 @@ fun ChatScreen(
         mutableStateOf(false)
     }
 
+    var stopRequested by remember {
+        mutableStateOf(false)
+    }
+
+    var attachmentMenuExpanded by remember {
+        mutableStateOf(false)
+    }
+
+    var voiceEnabled by remember {
+        mutableStateOf(AppPreferences.isVoiceEnabled(context))
+    }
+
     var selectedImageBytes by remember {
         mutableStateOf<ByteArray?>(null)
     }
@@ -162,6 +181,49 @@ fun ChatScreen(
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+
+    // STREAMING VOICE
+
+    val speech = remember(context, selectedPersona) {
+        StreamingSpeech(context, selectedPersona)
+    }
+
+    DisposableEffect(speech) {
+        onDispose {
+            speech.release()
+        }
+    }
+
+    // ACTIVE GEMINI REQUEST
+
+    val activeCall = remember {
+        AtomicReference<Call?>(null)
+    }
+
+    var sendJob by remember {
+        mutableStateOf<Job?>(null)
+    }
+
+    // STOP GENERATION AND VOICE
+
+    fun stopGeneration() {
+        stopRequested = true
+
+        activeCall.getAndSet(null)?.cancel()
+
+        speech.stop()
+
+        sendJob?.cancel()
+        sendJob = null
+
+        isSending = false
+
+        saveChatHistory(
+            context,
+            selectedPersona,
+            messages
+        )
+    }
 
     // GALLERY
 
@@ -236,9 +298,7 @@ fun ChatScreen(
                         output
                     )
 
-                    val bytes = output.toByteArray()
-
-                    selectedImageBytes = bytes
+                    selectedImageBytes = output.toByteArray()
                     selectedImageMime = "image/jpeg"
                     selectedImageBitmap = bitmap
 
@@ -277,6 +337,40 @@ fun ChatScreen(
             }
         }
 
+    // OPEN VOICE INPUT
+
+    fun openVoiceInput() {
+        try {
+            val intent = Intent(
+                RecognizerIntent.ACTION_RECOGNIZE_SPEECH
+            ).apply {
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                )
+
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE,
+                    Locale.getDefault().toLanguageTag()
+                )
+
+                putExtra(
+                    RecognizerIntent.EXTRA_PROMPT,
+                    "Speak your message"
+                )
+            }
+
+            voiceLauncher.launch(intent)
+
+        } catch (error: Exception) {
+            Toast.makeText(
+                context,
+                "Voice input is not available.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     // GREETING
 
     LaunchedEffect(selectedPersona, userName) {
@@ -304,7 +398,7 @@ fun ChatScreen(
         }
     }
 
-    // SEND MESSAGE - GEMINI ONLY
+    // SEND MESSAGE
 
     fun sendMessage() {
 
@@ -318,6 +412,9 @@ fun ChatScreen(
         ) {
             return
         }
+
+        stopRequested = false
+        voiceEnabled = AppPreferences.isVoiceEnabled(context)
 
         val displayMessage = buildString {
             if (userMessage.isNotBlank()) {
@@ -353,7 +450,9 @@ fun ChatScreen(
         selectedImageBitmap = null
         isSending = true
 
-        scope.launch {
+        speech.stop()
+
+        sendJob = scope.launch {
 
             try {
 
@@ -362,8 +461,23 @@ fun ChatScreen(
                     message = userMessage,
                     persona = selectedPersona,
                     imageBytes = imageToSend,
-                    imageMimeType = mimeToSend
+                    imageMimeType = mimeToSend,
+                    onCallCreated = { call ->
+                        activeCall.set(call)
+
+                        if (stopRequested) {
+                            call.cancel()
+                        }
+                    }
                 ).collect { chunk ->
+
+                    // SEND STREAMING TEXT TO TTS
+
+                    if (voiceEnabled) {
+                        speech.addText(chunk)
+                    }
+
+                    // DISPLAY STREAMING TEXT
 
                     val pieces = Regex(
                         "\\S+\\s*|\\s+"
@@ -385,29 +499,51 @@ fun ChatScreen(
                     }
                 }
 
+                if (!stopRequested && voiceEnabled) {
+                    speech.finish()
+                }
+
                 saveChatHistory(
                     context,
                     selectedPersona,
                     messages
                 )
 
+            } catch (error: CancellationException) {
+
+                speech.stop()
+
+                saveChatHistory(
+                    context,
+                    selectedPersona,
+                    messages
+                )
+
+                throw error
+
             } catch (error: Exception) {
 
-                val errorMessage = error.message
-                    ?: "Something went wrong. Please try again."
+                speech.stop()
 
-                val currentMessage =
-                    messages[aiMessageIndex]
+                if (!stopRequested) {
 
-                val updatedText = if (currentMessage.text.isBlank()) {
-                    "Error: $errorMessage"
-                } else {
-                    currentMessage.text +
-                        "\n\n[Connection error: $errorMessage]"
+                    val errorMessage = error.message
+                        ?: "Something went wrong. Please try again."
+
+                    val currentMessage =
+                        messages[aiMessageIndex]
+
+                    val updatedText =
+                        if (currentMessage.text.isBlank()) {
+                            "Error: $errorMessage"
+                        } else {
+                            currentMessage.text +
+                                "\n\n[Connection error: $errorMessage]"
+                        }
+
+                    messages[aiMessageIndex] =
+                        currentMessage.copy(text = updatedText)
                 }
-
-                messages[aiMessageIndex] =
-                    currentMessage.copy(text = updatedText)
 
                 saveChatHistory(
                     context,
@@ -416,15 +552,22 @@ fun ChatScreen(
                 )
 
             } finally {
+
+                activeCall.set(null)
                 isSending = false
+                sendJob = null
             }
         }
     }
+
+    // MAIN SCREEN
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(ChatDark)
+            .imePadding()
+            .navigationBarsPadding()
     ) {
 
         // HEADER
@@ -559,132 +702,102 @@ fun ChatScreen(
             }
         }
 
-        // ATTACHMENT BUTTONS
+        // CHAT COMPOSER
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    horizontal = 18.dp,
-                    vertical = 5.dp
-                ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-
-            OutlinedButton(
-                onClick = {
-                    galleryLauncher.launch(
-                        PickVisualMediaRequest(
-                            ActivityResultContracts.PickVisualMedia.ImageOnly
-                        )
-                    )
-                },
-                enabled = !isSending,
-                shape = RoundedCornerShape(20.dp),
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    themeColor.copy(alpha = 0.5f)
-                ),
-                contentPadding = PaddingValues(
-                    horizontal = 13.dp,
-                    vertical = 7.dp
-                )
-            ) {
-                Text("🖼 Gallery", fontSize = 12.sp)
-            }
-
-            OutlinedButton(
-                onClick = {
-                    cameraLauncher.launch(null)
-                },
-                enabled = !isSending,
-                shape = RoundedCornerShape(20.dp),
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    themeColor.copy(alpha = 0.5f)
-                ),
-                contentPadding = PaddingValues(
-                    horizontal = 13.dp,
-                    vertical = 7.dp
-                )
-            ) {
-                Text("📷 Camera", fontSize = 12.sp)
-            }
-
-            OutlinedButton(
-                onClick = {
-                    try {
-                        val intent = Intent(
-                            RecognizerIntent.ACTION_RECOGNIZE_SPEECH
-                        ).apply {
-                            putExtra(
-                                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                            )
-
-                            putExtra(
-                                RecognizerIntent.EXTRA_LANGUAGE,
-                                Locale.getDefault().toLanguageTag()
-                            )
-
-                            putExtra(
-                                RecognizerIntent.EXTRA_PROMPT,
-                                "Speak your message"
-                            )
-                        }
-
-                        voiceLauncher.launch(intent)
-
-                    } catch (error: Exception) {
-                        Toast.makeText(
-                            context,
-                            "Voice input is not available.",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                },
-                enabled = !isSending,
-                shape = RoundedCornerShape(20.dp),
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    themeColor.copy(alpha = 0.5f)
-                ),
-                contentPadding = PaddingValues(
-                    horizontal = 13.dp,
-                    vertical = 7.dp
-                )
-            ) {
-                Text("🎙 Voice", fontSize = 12.sp)
-            }
-        }
-
-        // MESSAGE COMPOSER
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = 14.dp,
+                    horizontal = 12.dp,
                     vertical = 10.dp
                 ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
 
+            // ATTACHMENT MENU
+
+            Box {
+
+                FilledTonalButton(
+                    onClick = {
+                        attachmentMenuExpanded = true
+                    },
+                    enabled = !isSending,
+                    modifier = Modifier.size(48.dp),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(0.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = ChatCard,
+                        contentColor = themeColor
+                    )
+                ) {
+                    Text(
+                        "+",
+                        fontSize = 27.sp,
+                        fontWeight = FontWeight.Normal
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = attachmentMenuExpanded,
+                    onDismissRequest = {
+                        attachmentMenuExpanded = false
+                    },
+                    modifier = Modifier.background(ChatCard)
+                ) {
+
+                    DropdownMenuItem(
+                        text = {
+                            Text("🖼 Gallery", color = Color.White)
+                        },
+                        onClick = {
+                            attachmentMenuExpanded = false
+                            galleryLauncher.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                                )
+                            )
+                        }
+                    )
+
+                    DropdownMenuItem(
+                        text = {
+                            Text("📷 Camera", color = Color.White)
+                        },
+                        onClick = {
+                            attachmentMenuExpanded = false
+                            cameraLauncher.launch(null)
+                        }
+                    )
+
+                    DropdownMenuItem(
+                        text = {
+                            Text("🎙 Voice input", color = Color.White)
+                        },
+                        onClick = {
+                            attachmentMenuExpanded = false
+                            openVoiceInput()
+                        }
+                    )
+                }
+            }
+
+            // MESSAGE INPUT
+
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(25.dp))
+                    .clip(RoundedCornerShape(26.dp))
                     .background(ChatCard)
                     .border(
                         width = 1.dp,
-                        color = themeColor.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(25.dp)
+                        color = themeColor.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(26.dp)
                     )
                     .padding(
-                        horizontal = 17.dp,
-                        vertical = 15.dp
+                        horizontal = 16.dp,
+                        vertical = 13.dp
                     ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -694,21 +807,22 @@ fun ChatScreen(
                     onValueChange = {
                         message = it
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(max = 110.dp),
                     textStyle = TextStyle(
                         color = Color.White,
-                        fontSize = 14.sp
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
                     ),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(
-                        themeColor
-                    ),
-                    maxLines = 4,
+                    cursorBrush = SolidColor(themeColor),
+                    maxLines = 5,
                     decorationBox = { innerTextField ->
 
                         Box {
                             if (message.isEmpty()) {
                                 Text(
-                                    "Type your message...",
+                                    "Message...",
                                     color = Color.Gray,
                                     fontSize = 13.sp
                                 )
@@ -720,19 +834,28 @@ fun ChatScreen(
                 )
             }
 
+            // SEND / STOP BUTTON
+
             Button(
                 onClick = {
-                    sendMessage()
+                    if (isSending) {
+                        stopGeneration()
+                    } else {
+                        sendMessage()
+                    }
                 },
-                enabled = (
+                enabled = isSending ||
                     message.isNotBlank() ||
-                    selectedImageBytes != null
-                ) && !isSending,
-                modifier = Modifier.size(54.dp),
+                    selectedImageBytes != null,
+                modifier = Modifier.size(50.dp),
                 shape = CircleShape,
                 contentPadding = PaddingValues(0.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = themeColor,
+                    containerColor = if (isSending) {
+                        Color(0xFFFF5555)
+                    } else {
+                        themeColor
+                    },
                     contentColor = Color.Black,
                     disabledContainerColor = themeColor.copy(
                         alpha = 0.35f
@@ -742,9 +865,10 @@ fun ChatScreen(
                     )
                 )
             ) {
+
                 Text(
-                    "➤",
-                    fontSize = 23.sp,
+                    text = if (isSending) "■" else "➤",
+                    fontSize = if (isSending) 21.sp else 23.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
