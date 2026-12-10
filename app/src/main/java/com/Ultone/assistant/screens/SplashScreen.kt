@@ -65,7 +65,7 @@ fun SplashScreen() {
                 ),
                 contentDescription = "Ultron x Luna Logo",
                 modifier = Modifier
-                    .size(180.dp)
+                    .size(200.dp)
                     .graphicsLayer {
                         scaleX = scale.value
                         scaleY = scale.value
