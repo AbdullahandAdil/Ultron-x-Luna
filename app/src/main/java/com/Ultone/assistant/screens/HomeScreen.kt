@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -24,7 +25,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -157,6 +160,9 @@ fun HomeScreen(
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center
         ) {
+
+            // HAMBURGER MENU
+
             Text(
                 text = "☰",
                 color = Color.White,
@@ -164,14 +170,20 @@ fun HomeScreen(
                 modifier = Modifier.align(Alignment.CenterStart)
             )
 
-            Text(
-                text = selectedPersona.name,
-                color = HomeGold,
-                fontSize = 23.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 3.sp,
-                modifier = Modifier.align(Alignment.Center)
+            // APP LOGO
+
+            Image(
+                painter = painterResource(
+                    id = R.drawable.app_logo
+                ),
+                contentDescription = "Ultron x Luna Logo",
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(45.dp),
+                contentScale = ContentScale.Fit
             )
+
+            // SETTINGS BUTTON
 
             IconButton(
                 onClick = onSettingsClick,
@@ -205,7 +217,7 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
 
-            // GREETING - LEFT SIDE
+            // GREETING
 
             Box(
                 modifier = Modifier
@@ -412,7 +424,7 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(5.dp))
         }
 
-        // BOTTOM NAVIGATION - UNCHANGED
+        // BOTTOM NAVIGATION
 
         BottomNavigationBar(
             selectedPage = AppPage.HOME,
