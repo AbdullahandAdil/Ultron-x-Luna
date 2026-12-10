@@ -6,9 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,8 +14,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Mic
 import com.ultone.assistant.AppPage
 
 private val NavGold = Color(0xFFD9AE50)
@@ -78,11 +74,10 @@ fun BottomNavigationBar(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Mic,
-                    contentDescription = "Tap to Speak",
-                    tint = Color(0xFF080B14),
-                    modifier = Modifier.size(29.dp)
+                Text(
+                    text = "🎙",
+                    fontSize = 27.sp,
+                    color = Color(0xFF080B14)
                 )
             }
 
