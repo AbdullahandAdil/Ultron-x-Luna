@@ -5,14 +5,21 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ultone.assistant.components.BottomNavigationBar
 import com.ultone.assistant.data.AIProvider
 import com.ultone.assistant.data.AIProviderPreferences
@@ -86,7 +93,7 @@ fun UltronLunaApp() {
         mutableStateOf(AppPreferences.getUserName(context))
     }
 
-    // First launch screen selection
+    // FIRST LAUNCH SCREEN SELECTION
 
     LaunchedEffect(currentPage) {
 
@@ -96,17 +103,14 @@ fun UltronLunaApp() {
 
             currentPage = when {
 
-                // Existing users go directly to Home.
                 AppPreferences.isSetupComplete(context) -> {
                     AppPage.HOME
                 }
 
-                // First: Permissions
                 !AppPreferences.isPermissionsComplete(context) -> {
                     AppPage.PERMISSIONS
                 }
 
-                // Second: Gemini API Key
                 !AppPreferences.isGeminiApiComplete(context) ||
                     !AIProviderPreferences.hasApiKey(
                         context,
@@ -115,7 +119,6 @@ fun UltronLunaApp() {
                     AppPage.GEMINI_API_SETUP
                 }
 
-                // Third: Customize
                 else -> {
                     AppPage.CUSTOMIZE
                 }
@@ -123,27 +126,27 @@ fun UltronLunaApp() {
         }
     }
 
-    // Save Persona
+    // SAVE PERSONA
 
     fun updatePersona(persona: Persona) {
         selectedPersona = persona
         AppPreferences.savePersona(context, persona)
     }
 
-    // Navigation
+    // NAVIGATION
 
     fun navigate(page: AppPage) {
         currentPage = page
     }
 
-    // Open Settings
+    // OPEN SETTINGS
 
     fun openSettings() {
         previousPage = currentPage
         currentPage = AppPage.SETTINGS
     }
 
-    // Settings Back
+    // SETTINGS BACK
 
     BackHandler(
         enabled = currentPage == AppPage.SETTINGS
@@ -157,7 +160,7 @@ fun UltronLunaApp() {
             SplashScreen()
         }
 
-        // PERMISSIONS SETUP
+        // PERMISSIONS
 
         AppPage.PERMISSIONS -> {
 
@@ -174,7 +177,7 @@ fun UltronLunaApp() {
             )
         }
 
-        // GEMINI API KEY SETUP
+        // GEMINI API SETUP
 
         AppPage.GEMINI_API_SETUP -> {
 
@@ -277,7 +280,8 @@ fun UltronLunaApp() {
 
             PageWithNavigation(
                 selectedPage = AppPage.CHAT,
-                onNavigate = { navigate(it) }
+                onNavigate = { navigate(it) },
+                onSettingsClick = { openSettings() }
             ) {
                 ChatScreen(
                     selectedPersona = selectedPersona,
@@ -292,7 +296,8 @@ fun UltronLunaApp() {
 
             PageWithNavigation(
                 selectedPage = AppPage.AGENTS,
-                onNavigate = { navigate(it) }
+                onNavigate = { navigate(it) },
+                onSettingsClick = { openSettings() }
             ) {
                 AgentsScreen()
             }
@@ -304,7 +309,8 @@ fun UltronLunaApp() {
 
             PageWithNavigation(
                 selectedPage = AppPage.HISTORY,
-                onNavigate = { navigate(it) }
+                onNavigate = { navigate(it) },
+                onSettingsClick = { openSettings() }
             ) {
                 HistoryScreen()
             }
@@ -316,7 +322,8 @@ fun UltronLunaApp() {
 
             PageWithNavigation(
                 selectedPage = AppPage.ABOUT,
-                onNavigate = { navigate(it) }
+                onNavigate = { navigate(it) },
+                onSettingsClick = { openSettings() }
             ) {
                 AboutScreen()
             }
@@ -336,21 +343,100 @@ fun UltronLunaApp() {
     }
 }
 
+// COMMON APP HEADER
+
+@Composable
+fun AppHeader(
+    onSettingsClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .background(Color(0xFF080B14))
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+
+        // HAMBURGER
+
+        Text(
+            text = "☰",
+            color = Color.White,
+            fontSize = 29.sp,
+            modifier = Modifier.align(Alignment.CenterStart)
+        )
+
+        // CROWN LOGO
+
+        Image(
+            painter = painterResource(
+                id = R.drawable.app_logo
+            ),
+            contentDescription = "Ultron x Luna Logo",
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(45.dp),
+            contentScale = ContentScale.Fit
+        )
+
+        // SETTINGS
+
+        IconButton(
+            onClick = onSettingsClick,
+            modifier = Modifier.align(Alignment.CenterEnd)
+        ) {
+            Text(
+                text = "⚙",
+                color = Color.White,
+                fontSize = 27.sp
+            )
+        }
+    }
+}
+
+// COMMON PAGE LAYOUT
+
 @Composable
 fun PageWithNavigation(
     selectedPage: AppPage,
     onNavigate: (AppPage) -> Unit,
+    onSettingsClick: () -> Unit = {},
     content: @Composable () -> Unit
 ) {
     Column(
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF080B14))
     ) {
 
+        // FIXED HEADER
+
+        AppHeader(
+            onSettingsClick = onSettingsClick
+        )
+
+        // HEADER DIVIDER
+
         Box(
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .height(1.dp)
+                .background(Color(0xFF263448))
+        )
+
+        // SCREEN CONTENT AREA
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
         ) {
             content()
         }
+
+        // FIXED BOTTOM NAVIGATION
 
         BottomNavigationBar(
             selectedPage = selectedPage,
