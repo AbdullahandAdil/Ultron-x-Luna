@@ -14,15 +14,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.ultone.assistant.components.BottomNavigationBar
+import com.ultone.assistant.data.AIProvider
+import com.ultone.assistant.data.AIProviderPreferences
 import com.ultone.assistant.data.AppPreferences
 import com.ultone.assistant.data.Persona
+import com.ultone.assistant.data.SecureApiKeyStorage
 import com.ultone.assistant.screens.*
 import com.ultone.assistant.theme.UltronLunaTheme
 import kotlinx.coroutines.delay
 import java.io.File
 
 enum class AppPage {
-    SPLASH, CUSTOMIZE, HOME, CHAT, AGENTS, HISTORY, ABOUT, SETTINGS
+    SPLASH,
+    PERMISSIONS,
+    GEMINI_API_SETUP,
+    CUSTOMIZE,
+    HOME,
+    CHAT,
+    AGENTS,
+    HISTORY,
+    ABOUT,
+    SETTINGS
 }
 
 class MainActivity : ComponentActivity() {
@@ -74,18 +86,39 @@ fun UltronLunaApp() {
         mutableStateOf(AppPreferences.getUserName(context))
     }
 
-    // Splash Screen Transition
+    // First launch screen selection
 
     LaunchedEffect(currentPage) {
+
         if (currentPage == AppPage.SPLASH) {
+
             delay(1800)
 
-            currentPage = if (
-                AppPreferences.isSetupComplete(context)
-            ) {
-                AppPage.HOME
-            } else {
-                AppPage.CUSTOMIZE
+            currentPage = when {
+
+                // Existing users go directly to Home.
+                AppPreferences.isSetupComplete(context) -> {
+                    AppPage.HOME
+                }
+
+                // First: Permissions
+                !AppPreferences.isPermissionsComplete(context) -> {
+                    AppPage.PERMISSIONS
+                }
+
+                // Second: Gemini API Key
+                !AppPreferences.isGeminiApiComplete(context) ||
+                    !AIProviderPreferences.hasApiKey(
+                        context,
+                        AIProvider.GEMINI
+                    ) -> {
+                    AppPage.GEMINI_API_SETUP
+                }
+
+                // Third: Customize
+                else -> {
+                    AppPage.CUSTOMIZE
+                }
             }
         }
     }
@@ -124,42 +157,124 @@ fun UltronLunaApp() {
             SplashScreen()
         }
 
+        // PERMISSIONS SETUP
+
+        AppPage.PERMISSIONS -> {
+
+            PermissionsSetupScreen(
+                onContinue = {
+
+                    AppPreferences.setPermissionsComplete(
+                        context,
+                        true
+                    )
+
+                    currentPage = AppPage.GEMINI_API_SETUP
+                }
+            )
+        }
+
+        // GEMINI API KEY SETUP
+
+        AppPage.GEMINI_API_SETUP -> {
+
+            GeminiApiSetupScreen(
+                onContinue = { apiKey ->
+
+                    val cleanApiKey = apiKey.trim()
+
+                    if (cleanApiKey.isNotEmpty()) {
+
+                        SecureApiKeyStorage.saveGeminiApiKey(
+                            context,
+                            cleanApiKey
+                        )
+
+                        AIProviderPreferences.saveProvider(
+                            context,
+                            AIProvider.GEMINI
+                        )
+
+                        AppPreferences.setGeminiApiComplete(
+                            context,
+                            true
+                        )
+
+                        currentPage = AppPage.CUSTOMIZE
+                    }
+                }
+            )
+        }
+
+        // CUSTOMIZE
+
         AppPage.CUSTOMIZE -> {
+
             CustomizeScreen(
                 selectedPersona = selectedPersona,
                 userName = userName,
+
                 onPersonaSelected = {
                     updatePersona(it)
                 },
+
                 onNameChanged = {
                     userName = it
                 },
+
                 onSave = {
-                    AppPreferences.saveUserName(context, userName)
-                    AppPreferences.savePersona(context, selectedPersona)
-                    AppPreferences.setSetupComplete(context, true)
+
+                    AppPreferences.saveUserName(
+                        context,
+                        userName
+                    )
+
+                    AppPreferences.savePersona(
+                        context,
+                        selectedPersona
+                    )
+
+                    AppPreferences.setCustomizeComplete(
+                        context,
+                        true
+                    )
+
+                    AppPreferences.setSetupComplete(
+                        context,
+                        true
+                    )
+
                     currentPage = AppPage.HOME
                 },
+
                 onSettingsClick = {
                     openSettings()
                 }
             )
         }
 
+        // HOME
+
         AppPage.HOME -> {
+
             HomeScreen(
                 selectedPersona = selectedPersona,
                 userName = userName,
+
                 onNavigate = {
                     navigate(it)
                 },
+
                 onSettingsClick = {
                     openSettings()
                 }
             )
         }
 
+        // CHAT
+
         AppPage.CHAT -> {
+
             PageWithNavigation(
                 selectedPage = AppPage.CHAT,
                 onNavigate = { navigate(it) }
@@ -171,7 +286,10 @@ fun UltronLunaApp() {
             }
         }
 
+        // AGENTS
+
         AppPage.AGENTS -> {
+
             PageWithNavigation(
                 selectedPage = AppPage.AGENTS,
                 onNavigate = { navigate(it) }
@@ -180,7 +298,10 @@ fun UltronLunaApp() {
             }
         }
 
+        // HISTORY
+
         AppPage.HISTORY -> {
+
             PageWithNavigation(
                 selectedPage = AppPage.HISTORY,
                 onNavigate = { navigate(it) }
@@ -189,7 +310,10 @@ fun UltronLunaApp() {
             }
         }
 
+        // ABOUT
+
         AppPage.ABOUT -> {
+
             PageWithNavigation(
                 selectedPage = AppPage.ABOUT,
                 onNavigate = { navigate(it) }
@@ -198,7 +322,10 @@ fun UltronLunaApp() {
             }
         }
 
+        // SETTINGS
+
         AppPage.SETTINGS -> {
+
             SettingsScreen(
                 selectedPersona = selectedPersona,
                 onPersonaChanged = {
@@ -218,6 +345,7 @@ fun PageWithNavigation(
     Column(
         modifier = Modifier.fillMaxSize()
     ) {
+
         Box(
             modifier = Modifier.weight(1f)
         ) {
