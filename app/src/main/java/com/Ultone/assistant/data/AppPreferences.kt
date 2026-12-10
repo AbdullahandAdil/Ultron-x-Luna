@@ -12,6 +12,11 @@ object AppPreferences {
     private const val KEY_PERSONA = "selected_persona"
     private const val KEY_SETUP_COMPLETE = "setup_complete"
 
+    // First launch onboarding keys
+    private const val KEY_PERMISSIONS_COMPLETE = "permissions_setup_complete"
+    private const val KEY_GEMINI_API_COMPLETE = "gemini_api_setup_complete"
+    private const val KEY_CUSTOMIZE_COMPLETE = "customize_setup_complete"
+
     // General settings
     private const val KEY_LANGUAGE = "app_language"
     private const val KEY_VOICE_ENABLED = "voice_enabled"
@@ -56,7 +61,7 @@ object AppPreferences {
         }.getOrDefault(Persona.ULTRON)
     }
 
-    // SETUP STATUS
+    // EXISTING SETUP STATUS
 
     fun setSetupComplete(context: Context, complete: Boolean) {
         preferences(context)
@@ -68,6 +73,57 @@ object AppPreferences {
     fun isSetupComplete(context: Context): Boolean {
         return preferences(context)
             .getBoolean(KEY_SETUP_COMPLETE, false)
+    }
+
+    // PERMISSIONS SETUP STATUS
+
+    fun setPermissionsComplete(
+        context: Context,
+        complete: Boolean
+    ) {
+        preferences(context)
+            .edit()
+            .putBoolean(KEY_PERMISSIONS_COMPLETE, complete)
+            .apply()
+    }
+
+    fun isPermissionsComplete(context: Context): Boolean {
+        return preferences(context)
+            .getBoolean(KEY_PERMISSIONS_COMPLETE, false)
+    }
+
+    // GEMINI API SETUP STATUS
+
+    fun setGeminiApiComplete(
+        context: Context,
+        complete: Boolean
+    ) {
+        preferences(context)
+            .edit()
+            .putBoolean(KEY_GEMINI_API_COMPLETE, complete)
+            .apply()
+    }
+
+    fun isGeminiApiComplete(context: Context): Boolean {
+        return preferences(context)
+            .getBoolean(KEY_GEMINI_API_COMPLETE, false)
+    }
+
+    // CUSTOMIZE SETUP STATUS
+
+    fun setCustomizeComplete(
+        context: Context,
+        complete: Boolean
+    ) {
+        preferences(context)
+            .edit()
+            .putBoolean(KEY_CUSTOMIZE_COMPLETE, complete)
+            .apply()
+    }
+
+    fun isCustomizeComplete(context: Context): Boolean {
+        return preferences(context)
+            .getBoolean(KEY_CUSTOMIZE_COMPLETE, false)
     }
 
     // APP LANGUAGE
@@ -118,7 +174,6 @@ object AppPreferences {
     }
 
     // PERSONALITY MODES
-    // ULTRON aur LUNA ki settings alag save hongi.
 
     private fun personalityKey(persona: Persona): String {
         return "personality_mode_${persona.name.lowercase()}"
@@ -147,7 +202,6 @@ object AppPreferences {
     }
 
     // ROMANTIC NICKNAME
-    // ULTRON aur LUNA ke nicknames bhi alag rahenge.
 
     private fun nicknameKey(persona: Persona): String {
         return "romantic_nickname_${persona.name.lowercase()}"
