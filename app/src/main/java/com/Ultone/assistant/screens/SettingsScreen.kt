@@ -486,12 +486,6 @@ fun SettingsScreen(
             )
         }
 
-        // API CONFIGURATION
-
-        SettingsHeading("API CONFIGURATION")
-
-        AIProviderSettings()
-
         // ABOUT
 
         SettingsHeading("ABOUT")
