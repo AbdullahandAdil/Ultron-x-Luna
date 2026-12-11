@@ -17,6 +17,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
 class StreamingSpeech(
@@ -64,12 +65,17 @@ class StreamingSpeech(
         if (isReleased || chunk.isEmpty()) return
 
         synchronized(lock) {
-            textBuffer.append(chunk)
+            if (!isStopped && !isReleased) {
+                textBuffer.append(chunk)
+            }
         }
     }
 
-    fun finish() {
-        if (isReleased) return
+    fun finish(onComplete: (() -> Unit)? = null) {
+        if (isReleased) {
+            onComplete?.invoke()
+            return
+        }
 
         val text = synchronized(lock) {
             val result = textBuffer.toString().trim()
@@ -77,16 +83,25 @@ class StreamingSpeech(
             result
         }
 
-        if (text.isBlank()) return
+        if (text.isBlank()) {
+            onComplete?.invoke()
+            return
+        }
 
         isStopped = false
 
-        executor.execute {
-            try {
-                generateAndPlay(text)
-            } catch (_: Exception) {
-                // Voice failure should not crash chat.
+        try {
+            executor.execute {
+                try {
+                    generateAndPlay(text)
+                } catch (_: Exception) {
+                    // Voice failure should not crash chat.
+                } finally {
+                    onComplete?.invoke()
+                }
             }
+        } catch (_: RejectedExecutionException) {
+            onComplete?.invoke()
         }
     }
 
@@ -160,37 +175,42 @@ class StreamingSpeech(
         val call = client.newCall(request)
         currentCall = call
 
-        val audioBytes = call.execute().use { response ->
+        try {
+            val audioBytes = call.execute().use { response ->
 
-            if (!response.isSuccessful) {
-                val errorBody =
-                    response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val errorBody =
+                        response.body?.string().orEmpty()
 
-                val message = try {
-                    JSONObject(errorBody)
-                        .optJSONObject("error")
-                        ?.optString("message")
-                } catch (_: Exception) {
-                    null
+                    val message = try {
+                        JSONObject(errorBody)
+                            .optJSONObject("error")
+                            ?.optString("message")
+                    } catch (_: Exception) {
+                        null
+                    }
+
+                    throw IOException(
+                        message ?: "Gemini TTS error: HTTP ${response.code}"
+                    )
                 }
 
-                throw IOException(
-                    message ?: "Gemini TTS error: HTTP ${response.code}"
-                )
+                val responseText =
+                    response.body?.string()
+                        ?: throw IOException("Empty TTS response.")
+
+                extractAudio(responseText)
             }
 
-            val responseText =
-                response.body?.string()
-                    ?: throw IOException("Empty TTS response.")
+            if (isStopped || isReleased) return
 
-            extractAudio(responseText)
+            playAudio(audioBytes)
+
+        } finally {
+            if (currentCall === call) {
+                currentCall = null
+            }
         }
-
-        currentCall = null
-
-        if (isStopped || isReleased) return
-
-        playAudio(audioBytes)
     }
 
     private fun extractAudio(responseText: String): ByteArray {
@@ -259,13 +279,11 @@ class StreamingSpeech(
                 Charsets.US_ASCII
             )
 
-            val chunkSize =
-                readInt(bytes, offset + 4)
-
+            val chunkSize = readInt(bytes, offset + 4)
             val dataStart = offset + 8
 
             if (chunkSize < 0 ||
-                dataStart + chunkSize > bytes.size
+                dataStart.toLong() + chunkSize > bytes.size
             ) break
 
             when (chunkName) {
@@ -296,6 +314,10 @@ class StreamingSpeech(
                 (chunkSize % 2)
         }
 
+        if (sampleRate <= 0 || channels !in 1..2) {
+            throw IOException("Invalid audio properties.")
+        }
+
         return PcmData(
             audioData ?: throw IOException("WAV audio data missing."),
             sampleRate,
@@ -319,6 +341,10 @@ class StreamingSpeech(
         if (isStopped || isReleased) return
 
         val pcm = parseAudio(bytes)
+
+        if (pcm.bytes.isEmpty()) {
+            throw IOException("Audio data is empty.")
+        }
 
         val channelConfig =
             if (pcm.channels >= 2) {
@@ -370,18 +396,26 @@ class StreamingSpeech(
                     throw IOException("Audio playback failed.")
                 }
 
-                if (written == 0) break
+                if (written == 0) {
+                    Thread.sleep(10)
+                    continue
+                }
 
                 offset += written
             }
 
+            // Wait until all audio frames have actually played.
             if (!isStopped && !isReleased) {
+                val bytesPerFrame = 2 * pcm.channels
+                val totalFrames =
+                    pcm.bytes.size.toLong() / bytesPerFrame
+
                 while (
-                    track.playState == AudioTrack.PLAYSTATE_PLAYING &&
+                    track.playbackHeadPosition.toLong() < totalFrames &&
                     !isStopped &&
                     !isReleased
                 ) {
-                    Thread.sleep(50)
+                    Thread.sleep(30)
                 }
             }
 
@@ -394,7 +428,10 @@ class StreamingSpeech(
             }
 
             track.release()
-            currentTrack = null
+
+            if (currentTrack === track) {
+                currentTrack = null
+            }
         }
     }
 
