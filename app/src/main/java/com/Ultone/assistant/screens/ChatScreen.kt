@@ -97,7 +97,6 @@ private fun loadChatHistory(
     context: Context,
     persona: Persona
 ): List<ChatMessage> {
-
     return try {
         val savedData = context.getSharedPreferences(
             "ultone_chat_history",
@@ -182,7 +181,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    // STREAMING VOICE
+    // GEMINI TTS
 
     val speech = remember(context, selectedPersona) {
         StreamingSpeech(context, selectedPersona)
@@ -204,7 +203,7 @@ fun ChatScreen(
         mutableStateOf<Job?>(null)
     }
 
-    // STOP GENERATION AND VOICE
+    // STOP GENERATION AND AUDIO
 
     fun stopGeneration() {
         stopRequested = true
@@ -225,7 +224,7 @@ fun ChatScreen(
         )
     }
 
-    // GALLERY
+    // GALLERY PICKER
 
     val galleryLauncher =
         rememberLauncherForActivityResult(
@@ -320,7 +319,6 @@ fun ChatScreen(
         ) { result ->
 
             if (result.resultCode == android.app.Activity.RESULT_OK) {
-
                 val spokenText = result.data
                     ?.getStringArrayListExtra(
                         RecognizerIntent.EXTRA_RESULTS
@@ -401,7 +399,6 @@ fun ChatScreen(
     // SEND MESSAGE
 
     fun sendMessage() {
-
         val userMessage = message.trim()
         val imageToSend = selectedImageBytes
         val mimeToSend = selectedImageMime
@@ -454,8 +451,10 @@ fun ChatScreen(
 
         sendJob = scope.launch {
 
-            try {
+            // Audio completion ke liye wait status.
+            var waitingForSpeech = false
 
+            try {
                 AIService.streamReply(
                     context = context,
                     message = userMessage,
@@ -471,13 +470,13 @@ fun ChatScreen(
                     }
                 ).collect { chunk ->
 
-                    // SEND STREAMING TEXT TO TTS
+                    // TEXT TO GEMINI TTS
 
-                    if (voiceEnabled) {
+                    if (voiceEnabled && !stopRequested) {
                         speech.addText(chunk)
                     }
 
-                    // DISPLAY STREAMING TEXT
+                    // STREAMING TEXT DISPLAY
 
                     val pieces = Regex(
                         "\\S+\\s*|\\s+"
@@ -486,6 +485,7 @@ fun ChatScreen(
                     }
 
                     for (piece in pieces) {
+                        if (stopRequested) break
 
                         val currentMessage =
                             messages[aiMessageIndex]
@@ -499,8 +499,16 @@ fun ChatScreen(
                     }
                 }
 
+                // WAIT UNTIL GEMINI AUDIO FINISHES
+
                 if (!stopRequested && voiceEnabled) {
-                    speech.finish()
+                    waitingForSpeech = true
+
+                    speech.finish {
+                        scope.launch {
+                            isSending = false
+                        }
+                    }
                 }
 
                 saveChatHistory(
@@ -510,7 +518,6 @@ fun ChatScreen(
                 )
 
             } catch (error: CancellationException) {
-
                 speech.stop()
 
                 saveChatHistory(
@@ -522,11 +529,9 @@ fun ChatScreen(
                 throw error
 
             } catch (error: Exception) {
-
                 speech.stop()
 
                 if (!stopRequested) {
-
                     val errorMessage = error.message
                         ?: "Something went wrong. Please try again."
 
@@ -552,9 +557,13 @@ fun ChatScreen(
                 )
 
             } finally {
-
                 activeCall.set(null)
-                isSending = false
+
+                // Audio chal rahi ho to Stop button mat hatao.
+                if (!waitingForSpeech) {
+                    isSending = false
+                }
+
                 sendJob = null
             }
         }
@@ -580,7 +589,6 @@ fun ChatScreen(
                     vertical = 15.dp
                 )
         ) {
-
             Text(
                 text = "${selectedPersona.name} CHAT",
                 color = ChatGold,
@@ -592,10 +600,11 @@ fun ChatScreen(
             Spacer(modifier = Modifier.height(5.dp))
 
             Text(
-                text = if (isSending)
+                text = if (isSending) {
                     "${selectedPersona.name} is responding..."
-                else
-                    "Your personal conversation space",
+                } else {
+                    "Your personal conversation space"
+                },
                 color = themeColor,
                 fontSize = 12.sp
             )
@@ -623,14 +632,12 @@ fun ChatScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-
             items(messages) { chatMessage ->
 
                 AnimatedVisibility(
                     visible = true,
                     enter = fadeIn()
                 ) {
-
                     ChatBubble(
                         text = chatMessage.text,
                         isUser = chatMessage.isUser,
@@ -652,13 +659,15 @@ fun ChatScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 5.dp)
+                    .padding(
+                        horizontal = 16.dp,
+                        vertical = 5.dp
+                    )
                     .clip(RoundedCornerShape(15.dp))
                     .background(ChatCard)
                     .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-
                 selectedImageBitmap?.let { bitmap ->
                     Image(
                         bitmap = bitmap.asImageBitmap(),
@@ -718,7 +727,6 @@ fun ChatScreen(
             // ATTACHMENT MENU
 
             Box {
-
                 FilledTonalButton(
                     onClick = {
                         attachmentMenuExpanded = true
@@ -746,7 +754,6 @@ fun ChatScreen(
                     },
                     modifier = Modifier.background(ChatCard)
                 ) {
-
                     DropdownMenuItem(
                         text = {
                             Text("🖼 Gallery", color = Color.White)
@@ -801,7 +808,6 @@ fun ChatScreen(
                     ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-
                 BasicTextField(
                     value = message,
                     onValueChange = {
@@ -818,7 +824,6 @@ fun ChatScreen(
                     cursorBrush = SolidColor(themeColor),
                     maxLines = 5,
                     decorationBox = { innerTextField ->
-
                         Box {
                             if (message.isEmpty()) {
                                 Text(
@@ -865,7 +870,6 @@ fun ChatScreen(
                     )
                 )
             ) {
-
                 Text(
                     text = if (isSending) "■" else "➤",
                     fontSize = if (isSending) 21.sp else 23.sp,
@@ -886,7 +890,6 @@ private fun ChatBubble(
     personaName: String,
     isStreaming: Boolean = false
 ) {
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) {
@@ -895,7 +898,6 @@ private fun ChatBubble(
             Arrangement.Start
         }
     ) {
-
         Column(
             modifier = Modifier.widthIn(max = 300.dp),
             horizontalAlignment = if (isUser) {
@@ -904,7 +906,6 @@ private fun ChatBubble(
                 Alignment.Start
             }
         ) {
-
             Text(
                 text = if (isUser) "YOU" else personaName,
                 color = if (isUser) {
@@ -946,12 +947,10 @@ private fun ChatBubble(
                     )
                 )
             ) {
-
                 Row(
                     modifier = Modifier.padding(14.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
-
                     Text(
                         text = if (text.isEmpty() && isStreaming) {
                             "..."
