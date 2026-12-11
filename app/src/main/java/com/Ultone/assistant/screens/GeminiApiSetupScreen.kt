@@ -4,7 +4,6 @@ package com.ultone.assistant.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,7 +20,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ultone.assistant.data.AppPreferences
-import com.ultone.assistant.data.Persona
 import com.ultone.assistant.theme.AppColors
 
 private const val ULTRON_VOICE = "Algenib"
@@ -38,13 +36,7 @@ fun GeminiApiSetupScreen(
     var showKey by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
 
-    var guidePersona by remember {
-        mutableStateOf(
-            AppPreferences.getSetupGuidePersona(context)
-        )
-    }
-
-    // Dono fixed voices automatically save hongi.
+    // Fixed voices automatically save hongi.
     LaunchedEffect(Unit) {
         AppPreferences.saveUltronVoice(
             context,
@@ -107,7 +99,7 @@ fun GeminiApiSetupScreen(
         Spacer(Modifier.height(10.dp))
 
         Text(
-            "Gemini API connect karo. ULTRON aur LUNA ki fixed voices automatically configure hongi.",
+            "Apni Gemini API key connect karo aur ULTRON x LUNA ka setup complete karo.",
             color = AppColors.TextSecondary,
             fontSize = 13.sp,
             lineHeight = 21.sp
@@ -115,7 +107,7 @@ fun GeminiApiSetupScreen(
 
         Spacer(Modifier.height(28.dp))
 
-        // API KEY
+        // API KEY SECTION
 
         SectionHeading(
             title = "1. GEMINI API KEY",
@@ -164,6 +156,8 @@ fun GeminiApiSetupScreen(
 
         Spacer(Modifier.height(12.dp))
 
+        // API KEY GUIDE
+
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = Color(0xFF172235),
@@ -205,8 +199,7 @@ fun GeminiApiSetupScreen(
                             )
                             context.startActivity(intent)
                         } catch (_: Exception) {
-                            errorMessage =
-                                "Link open nahi ho saka."
+                            errorMessage = "Link open nahi ho saka."
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -232,104 +225,70 @@ fun GeminiApiSetupScreen(
             fontSize = 11.sp
         )
 
-        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.height(28.dp))
 
-        // FIXED VOICES
+        // FIXED VOICE INFORMATION
 
-        SectionHeading(
-            title = "2. ASSISTANT VOICES",
-            gold = gold
-        )
-
-        Spacer(Modifier.height(8.dp))
-
-        Text(
-            "Dono assistants ki voices fixed hain. Inhein manually select karne ki zaroorat nahi.",
-            color = AppColors.TextSecondary,
-            fontSize = 12.sp,
-            lineHeight = 19.sp
-        )
-
-        Spacer(Modifier.height(16.dp))
-
-        FixedVoiceCard(
-            title = "ULTRON",
-            voiceName = ULTRON_VOICE,
-            description = "Gravelly Male · Deep & Professional",
-            symbol = "♂",
-            gold = gold
-        )
-
-        Spacer(Modifier.height(12.dp))
-
-        FixedVoiceCard(
-            title = "LUNA",
-            voiceName = LUNA_VOICE,
-            description = "Soft Female · Gentle & Natural",
-            symbol = "♀",
-            gold = gold
-        )
-
-        Spacer(Modifier.height(30.dp))
-
-        // SETUP GUIDE
-
-        SectionHeading(
-            title = "3. SETUP GUIDE VOICE",
-            gold = gold
-        )
-
-        Spacer(Modifier.height(8.dp))
-
-        Text(
-            "Permissions aur Customize screen par kaun instructions bolega?",
-            color = AppColors.TextSecondary,
-            fontSize = 12.sp,
-            lineHeight = 19.sp
-        )
-
-        Spacer(Modifier.height(12.dp))
-
-        Row(
+        Surface(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            color = Color(0xFF172235),
+            shape = RoundedCornerShape(14.dp)
         ) {
-            GuideChoice(
-                title = "ULTRON",
-                subtitle = "Male voice",
-                selected = guidePersona == Persona.ULTRON,
-                gold = gold,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    guidePersona = Persona.ULTRON
+            Column(
+                modifier = Modifier.padding(16.dp)
+            ) {
+                Text(
+                    "ASSISTANT VOICES",
+                    color = gold,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
 
-                    AppPreferences.saveSetupGuidePersona(
-                        context,
-                        Persona.ULTRON
-                    )
-                }
-            )
+                Spacer(Modifier.height(12.dp))
 
-            GuideChoice(
-                title = "LUNA",
-                subtitle = "Female voice",
-                selected = guidePersona == Persona.LUNA,
-                gold = gold,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    guidePersona = Persona.LUNA
+                Text(
+                    "ULTRON  •  Algenib",
+                    color = AppColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
 
-                    AppPreferences.saveSetupGuidePersona(
-                        context,
-                        Persona.LUNA
-                    )
-                }
-            )
+                Text(
+                    "Deep & Professional Male Voice",
+                    color = AppColors.TextSecondary,
+                    fontSize = 11.sp
+                )
+
+                Spacer(Modifier.height(14.dp))
+
+                Text(
+                    "LUNA  •  Achernar",
+                    color = AppColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Text(
+                    "Soft & Natural Female Voice",
+                    color = AppColors.TextSecondary,
+                    fontSize = 11.sp
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                Text(
+                    "Dono assistants apni fixed voice automatically use karenge.",
+                    color = gold,
+                    fontSize = 11.sp,
+                    lineHeight = 17.sp
+                )
+            }
         }
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(28.dp))
 
-        // ERROR
+        // ERROR MESSAGE
 
         if (errorMessage.isNotBlank()) {
             Text(
@@ -342,15 +301,14 @@ fun GeminiApiSetupScreen(
             Spacer(Modifier.height(8.dp))
         }
 
-        // CONTINUE
+        // CONTINUE BUTTON
 
         Button(
             onClick = {
                 val key = apiKey.trim()
 
                 if (key.isEmpty()) {
-                    errorMessage =
-                        "Gemini API key enter karo."
+                    errorMessage = "Gemini API key enter karo."
                 } else {
                     AppPreferences.saveUltronVoice(
                         context,
@@ -360,11 +318,6 @@ fun GeminiApiSetupScreen(
                     AppPreferences.saveLunaVoice(
                         context,
                         LUNA_VOICE
-                    )
-
-                    AppPreferences.saveSetupGuidePersona(
-                        context,
-                        guidePersona
                     )
 
                     onContinue(key)
@@ -412,141 +365,4 @@ private fun SectionHeading(
         letterSpacing = 1.2.sp,
         modifier = Modifier.fillMaxWidth()
     )
-}
-
-@Composable
-private fun FixedVoiceCard(
-    title: String,
-    voiceName: String,
-    description: String,
-    symbol: String,
-    gold: Color
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = Color(0xFF292719),
-        shape = RoundedCornerShape(15.dp),
-        border = androidx.compose.foundation.BorderStroke(
-            1.2.dp,
-            gold
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(45.dp)
-                    .background(
-                        Color(0xFF172235),
-                        RoundedCornerShape(12.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    symbol,
-                    color = gold,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 13.dp)
-            ) {
-                Text(
-                    title,
-                    color = gold,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(Modifier.height(4.dp))
-
-                Text(
-                    voiceName,
-                    color = AppColors.TextPrimary,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Text(
-                    description,
-                    color = AppColors.TextSecondary,
-                    fontSize = 11.sp
-                )
-            }
-
-            Text(
-                "FIXED ✓",
-                color = gold,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
-}
-
-@Composable
-private fun GuideChoice(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    gold: Color,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier.clickable {
-            onClick()
-        },
-        color = if (selected) {
-            Color(0xFF292719)
-        } else {
-            Color(0xFF172235)
-        },
-        shape = RoundedCornerShape(13.dp),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            if (selected) gold else AppColors.Border
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(15.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                title,
-                color = if (selected) {
-                    gold
-                } else {
-                    AppColors.TextPrimary
-                },
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
-            )
-
-            Spacer(Modifier.height(4.dp))
-
-            Text(
-                subtitle,
-                color = AppColors.TextSecondary,
-                fontSize = 11.sp
-            )
-
-            if (selected) {
-                Text(
-                    "SELECTED ✓",
-                    color = gold,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-    }
 }
