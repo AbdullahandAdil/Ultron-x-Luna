@@ -404,7 +404,6 @@ class StreamingSpeech(
                 offset += written
             }
 
-            // Wait until all audio frames have actually played.
             if (!isStopped && !isReleased) {
                 val bytesPerFrame = 2 * pcm.channels
                 val totalFrames =
@@ -433,6 +432,14 @@ class StreamingSpeech(
                 currentTrack = null
             }
         }
+    }
+
+    // Start a fresh TTS session for the next message.
+    fun start() {
+        if (isReleased) return
+
+        stop()
+        isStopped = false
     }
 
     fun stop() {
