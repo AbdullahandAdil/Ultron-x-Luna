@@ -75,9 +75,13 @@ class StreamingSpeech(
 
     // FINISH CHAT AND SPEAK
 
-    fun finish(onComplete: (() -> Unit)? = null) {
+    fun finish(
+        onComplete: (() -> Unit)? = null,
+        onError: ((String) -> Unit)? = null
+    ) {
 
         if (isReleased) {
+            onError?.invoke("Voice service is closed.")
             onComplete?.invoke()
             return
         }
@@ -99,13 +103,22 @@ class StreamingSpeech(
             executor.execute {
                 try {
                     generateAndPlay(text)
-                } catch (_: Exception) {
-                    // Prevent voice errors from crashing chat.
+
+                } catch (error: Exception) {
+                    if (!isStopped && !isReleased) {
+                        onError?.invoke(
+                            error.message
+                                ?: "Gemini voice generation failed."
+                        )
+                    }
+
                 } finally {
                     onComplete?.invoke()
                 }
             }
+
         } catch (_: RejectedExecutionException) {
+            onError?.invoke("Voice service is unavailable.")
             onComplete?.invoke()
         }
     }
