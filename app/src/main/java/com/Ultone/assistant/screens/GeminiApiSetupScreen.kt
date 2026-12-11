@@ -3,8 +3,6 @@ package com.ultone.assistant.screens
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -25,12 +23,9 @@ import androidx.compose.ui.unit.sp
 import com.ultone.assistant.data.AppPreferences
 import com.ultone.assistant.data.Persona
 import com.ultone.assistant.theme.AppColors
-import com.ultone.assistant.voice.StreamingSpeech
 
-private data class VoiceOption(
-    val name: String,
-    val style: String
-)
+private const val ULTRON_VOICE = "Algenib"
+private const val LUNA_VOICE = "Achernar"
 
 @Composable
 fun GeminiApiSetupScreen(
@@ -38,96 +33,28 @@ fun GeminiApiSetupScreen(
 ) {
     val context = LocalContext.current
     val gold = Color(0xFFD9AE50)
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     var apiKey by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
 
-    val ultronVoices = remember {
-        listOf(
-            VoiceOption("Achird", "Friendly"),
-            VoiceOption("Algenib", "Gravelly"),
-            VoiceOption("Algieba", "Smooth"),
-            VoiceOption("Alnilam", "Firm"),
-            VoiceOption("Charon", "Informative")
-        )
-    }
-
-    val lunaVoices = remember {
-        listOf(
-            VoiceOption("Achernar", "Soft"),
-            VoiceOption("Aoede", "Breezy"),
-            VoiceOption("Autonoe", "Bright"),
-            VoiceOption("Callirrhoe", "Easy-going"),
-            VoiceOption("Despina", "Smooth")
-        )
-    }
-
-    var selectedUltronVoice by remember {
-        mutableStateOf(AppPreferences.getUltronVoice(context))
-    }
-
-    var selectedLunaVoice by remember {
-        mutableStateOf(AppPreferences.getLunaVoice(context))
-    }
-
-    var ultronSelected by remember {
-        mutableStateOf(AppPreferences.isUltronVoiceSelected(context))
-    }
-
-    var lunaSelected by remember {
-        mutableStateOf(AppPreferences.isLunaVoiceSelected(context))
-    }
-
     var guidePersona by remember {
-        mutableStateOf(AppPreferences.getSetupGuidePersona(context))
+        mutableStateOf(
+            AppPreferences.getSetupGuidePersona(context)
+        )
     }
 
-    var playingVoice by remember { mutableStateOf("") }
-    var previewError by remember { mutableStateOf("") }
+    // Dono fixed voices automatically save hongi.
+    LaunchedEffect(Unit) {
+        AppPreferences.saveUltronVoice(
+            context,
+            ULTRON_VOICE
+        )
 
-    val speech = remember(context) {
-        StreamingSpeech(context, Persona.ULTRON)
-    }
-
-    DisposableEffect(speech) {
-        onDispose {
-            speech.release()
-        }
-    }
-
-    fun playSample(voice: VoiceOption, persona: Persona) {
-        if (apiKey.isBlank()) {
-            errorMessage = "Pehle Gemini API key enter karo."
-            return
-        }
-
-        errorMessage = ""
-        previewError = ""
-        playingVoice = voice.name
-
-        val sample = if (persona == Persona.ULTRON) {
-            "Hello. I am Ultron, your personal AI assistant. I am ready to help you."
-        } else {
-            "Hello. I am Luna, your personal AI assistant. It is wonderful to meet you."
-        }
-
-        speech.previewVoice(
-            apiKey = apiKey.trim(),
-            voiceName = voice.name,
-            sampleText = sample,
-            samplePersona = persona
-        ) { success, message ->
-            mainHandler.post {
-                if (playingVoice == voice.name) {
-                    playingVoice = ""
-                    if (!success) {
-                        previewError = message ?: "Voice preview failed."
-                    }
-                }
-            }
-        }
+        AppPreferences.saveLunaVoice(
+            context,
+            LUNA_VOICE
+        )
     }
 
     Column(
@@ -151,7 +78,11 @@ fun GeminiApiSetupScreen(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Text("♛", color = gold, fontSize = 38.sp)
+            Text(
+                "♛",
+                color = gold,
+                fontSize = 38.sp
+            )
         }
 
         Spacer(Modifier.height(22.dp))
@@ -176,7 +107,7 @@ fun GeminiApiSetupScreen(
         Spacer(Modifier.height(10.dp))
 
         Text(
-            "Gemini API connect karo aur ULTRON aur LUNA ki apni pasand ki voice select karo.",
+            "Gemini API connect karo. ULTRON aur LUNA ki fixed voices automatically configure hongi.",
             color = AppColors.TextSecondary,
             fontSize = 13.sp,
             lineHeight = 21.sp
@@ -184,9 +115,12 @@ fun GeminiApiSetupScreen(
 
         Spacer(Modifier.height(28.dp))
 
-        // API KEY SECTION
+        // API KEY
 
-        SectionHeading("1. GEMINI API KEY", gold)
+        SectionHeading(
+            title = "1. GEMINI API KEY",
+            gold = gold
+        )
 
         Spacer(Modifier.height(12.dp))
 
@@ -195,7 +129,6 @@ fun GeminiApiSetupScreen(
             onValueChange = {
                 apiKey = it
                 errorMessage = ""
-                previewError = ""
             },
             modifier = Modifier.fillMaxWidth(),
             placeholder = {
@@ -209,9 +142,11 @@ fun GeminiApiSetupScreen(
                 PasswordVisualTransformation()
             },
             trailingIcon = {
-                TextButton(onClick = {
-                    showKey = !showKey
-                }) {
+                TextButton(
+                    onClick = {
+                        showKey = !showKey
+                    }
+                ) {
                     Text(
                         if (showKey) "Hide" else "Show",
                         color = gold
@@ -234,7 +169,9 @@ fun GeminiApiSetupScreen(
             color = Color(0xFF172235),
             shape = RoundedCornerShape(14.dp)
         ) {
-            Column(Modifier.padding(15.dp)) {
+            Column(
+                Modifier.padding(15.dp)
+            ) {
                 Text(
                     "API KEY KAISE MILEGI?",
                     color = gold,
@@ -268,7 +205,8 @@ fun GeminiApiSetupScreen(
                             )
                             context.startActivity(intent)
                         } catch (_: Exception) {
-                            errorMessage = "Link open nahi ho saka."
+                            errorMessage =
+                                "Link open nahi ho saka."
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -296,100 +234,50 @@ fun GeminiApiSetupScreen(
 
         Spacer(Modifier.height(30.dp))
 
-        // ULTRON VOICES
+        // FIXED VOICES
 
-        SectionHeading("2. ULTRON — MALE VOICES", gold)
+        SectionHeading(
+            title = "2. ASSISTANT VOICES",
+            gold = gold
+        )
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
 
         Text(
-            "Apni pasand ki ULTRON voice select karo aur sample suno.",
+            "Dono assistants ki voices fixed hain. Inhein manually select karne ki zaroorat nahi.",
             color = AppColors.TextSecondary,
-            fontSize = 12.sp
+            fontSize = 12.sp,
+            lineHeight = 19.sp
+        )
+
+        Spacer(Modifier.height(16.dp))
+
+        FixedVoiceCard(
+            title = "ULTRON",
+            voiceName = ULTRON_VOICE,
+            description = "Gravelly Male · Deep & Professional",
+            symbol = "♂",
+            gold = gold
         )
 
         Spacer(Modifier.height(12.dp))
 
-        ultronVoices.forEach { voice ->
-            VoiceOptionCard(
-                voice = voice,
-                selected = selectedUltronVoice == voice.name,
-                playing = playingVoice == voice.name,
-                gold = gold,
-                onSelect = {
-                    selectedUltronVoice = voice.name
-                    ultronSelected = true
-                    AppPreferences.saveUltronVoice(
-                        context,
-                        voice.name
-                    )
-                },
-                onPlay = {
-                    if (playingVoice == voice.name) {
-                        speech.stop()
-                        playingVoice = ""
-                    } else {
-                        playSample(voice, Persona.ULTRON)
-                    }
-                }
-            )
-        }
-
-        Spacer(Modifier.height(24.dp))
-
-        // LUNA VOICES
-
-        SectionHeading("3. LUNA — FEMALE VOICES", gold)
-
-        Spacer(Modifier.height(6.dp))
-
-        Text(
-            "LUNA ke liye apni pasand ki natural voice select karo.",
-            color = AppColors.TextSecondary,
-            fontSize = 12.sp
+        FixedVoiceCard(
+            title = "LUNA",
+            voiceName = LUNA_VOICE,
+            description = "Soft Female · Gentle & Natural",
+            symbol = "♀",
+            gold = gold
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(30.dp))
 
-        lunaVoices.forEach { voice ->
-            VoiceOptionCard(
-                voice = voice,
-                selected = selectedLunaVoice == voice.name,
-                playing = playingVoice == voice.name,
-                gold = gold,
-                onSelect = {
-                    selectedLunaVoice = voice.name
-                    lunaSelected = true
-                    AppPreferences.saveLunaVoice(
-                        context,
-                        voice.name
-                    )
-                },
-                onPlay = {
-                    if (playingVoice == voice.name) {
-                        speech.stop()
-                        playingVoice = ""
-                    } else {
-                        playSample(voice, Persona.LUNA)
-                    }
-                }
-            )
-        }
+        // SETUP GUIDE
 
-        if (previewError.isNotBlank()) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                previewError,
-                color = Color(0xFFFF7777),
-                fontSize = 12.sp
-            )
-        }
-
-        Spacer(Modifier.height(28.dp))
-
-        // SETUP GUIDE VOICE
-
-        SectionHeading("4. SETUP GUIDE VOICE", gold)
+        SectionHeading(
+            title = "3. SETUP GUIDE VOICE",
+            gold = gold
+        )
 
         Spacer(Modifier.height(8.dp))
 
@@ -414,6 +302,7 @@ fun GeminiApiSetupScreen(
                 modifier = Modifier.weight(1f),
                 onClick = {
                     guidePersona = Persona.ULTRON
+
                     AppPreferences.saveSetupGuidePersona(
                         context,
                         Persona.ULTRON
@@ -429,6 +318,7 @@ fun GeminiApiSetupScreen(
                 modifier = Modifier.weight(1f),
                 onClick = {
                     guidePersona = Persona.LUNA
+
                     AppPreferences.saveSetupGuidePersona(
                         context,
                         Persona.LUNA
@@ -448,41 +338,39 @@ fun GeminiApiSetupScreen(
                 fontSize = 12.sp,
                 modifier = Modifier.fillMaxWidth()
             )
+
             Spacer(Modifier.height(8.dp))
         }
 
         // CONTINUE
-
-        val canContinue =
-            apiKey.trim().isNotEmpty() &&
-            ultronSelected &&
-            lunaSelected
 
         Button(
             onClick = {
                 val key = apiKey.trim()
 
                 if (key.isEmpty()) {
-                    errorMessage = "Gemini API key enter karo."
-                } else if (!ultronSelected || !lunaSelected) {
-                    errorMessage = "Dono assistants ki voice select karo."
+                    errorMessage =
+                        "Gemini API key enter karo."
                 } else {
                     AppPreferences.saveUltronVoice(
                         context,
-                        selectedUltronVoice
+                        ULTRON_VOICE
                     )
+
                     AppPreferences.saveLunaVoice(
                         context,
-                        selectedLunaVoice
+                        LUNA_VOICE
                     )
+
                     AppPreferences.saveSetupGuidePersona(
                         context,
                         guidePersona
                     )
+
                     onContinue(key)
                 }
             },
-            enabled = canContinue && playingVoice.isEmpty(),
+            enabled = apiKey.trim().isNotEmpty(),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(55.dp),
@@ -527,72 +415,79 @@ private fun SectionHeading(
 }
 
 @Composable
-private fun VoiceOptionCard(
-    voice: VoiceOption,
-    selected: Boolean,
-    playing: Boolean,
-    gold: Color,
-    onSelect: () -> Unit,
-    onPlay: () -> Unit
+private fun FixedVoiceCard(
+    title: String,
+    voiceName: String,
+    description: String,
+    symbol: String,
+    gold: Color
 ) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .clickable { onSelect() },
-        color = if (selected) {
-            Color(0xFF292719)
-        } else {
-            Color(0xFF172235)
-        },
-        shape = RoundedCornerShape(13.dp),
+        modifier = Modifier.fillMaxWidth(),
+        color = Color(0xFF292719),
+        shape = RoundedCornerShape(15.dp),
         border = androidx.compose.foundation.BorderStroke(
-            width = if (selected) 1.5.dp else 0.7.dp,
-            color = if (selected) gold else AppColors.Border
+            1.2.dp,
+            gold
         )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 13.dp, vertical = 11.dp),
+                .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RadioButton(
-                selected = selected,
-                onClick = onSelect,
-                colors = RadioButtonDefaults.colors(
-                    selectedColor = gold,
-                    unselectedColor = AppColors.TextSecondary
+            Box(
+                modifier = Modifier
+                    .size(45.dp)
+                    .background(
+                        Color(0xFF172235),
+                        RoundedCornerShape(12.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    symbol,
+                    color = gold,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold
                 )
-            )
+            }
 
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 5.dp)
+                    .padding(start = 13.dp)
             ) {
                 Text(
-                    voice.name,
+                    title,
+                    color = gold,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(Modifier.height(4.dp))
+
+                Text(
+                    voiceName,
                     color = AppColors.TextPrimary,
-                    fontSize = 14.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
                 )
 
                 Text(
-                    voice.style,
+                    description,
                     color = AppColors.TextSecondary,
                     fontSize = 11.sp
                 )
             }
 
-            TextButton(onClick = onPlay) {
-                Text(
-                    if (playing) "STOP" else "▶ SAMPLE",
-                    color = gold,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            Text(
+                "FIXED ✓",
+                color = gold,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
@@ -607,7 +502,9 @@ private fun GuideChoice(
     onClick: () -> Unit
 ) {
     Surface(
-        modifier = modifier.clickable { onClick() },
+        modifier = modifier.clickable {
+            onClick()
+        },
         color = if (selected) {
             Color(0xFF292719)
         } else {
@@ -625,7 +522,11 @@ private fun GuideChoice(
         ) {
             Text(
                 title,
-                color = if (selected) gold else AppColors.TextPrimary,
+                color = if (selected) {
+                    gold
+                } else {
+                    AppColors.TextPrimary
+                },
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp
             )
