@@ -2,8 +2,8 @@
 package com.ultone.assistant.voice
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioTrack
 import android.util.Base64
 import com.ultone.assistant.data.AIProviderPreferences
@@ -32,7 +32,7 @@ class StreamingSpeech(
         private const val MODEL = "gemini-3.8-flash-tts"
 
         private const val BASE_URL =
-            "https://generativelanguage.googleapis.com/v1beta/models/"
+            "https://generativelanguage.googleapis.com/v1beta/interactions"
 
         private val JSON_TYPE =
             "application/json; charset=utf-8".toMediaType()
@@ -61,7 +61,7 @@ class StreamingSpeech(
 
     private val lock = Any()
 
-    // CHAT TEXT BUFFER
+    // ADD CHAT TEXT
 
     fun addText(chunk: String) {
         if (isReleased || chunk.isEmpty()) return
@@ -73,9 +73,10 @@ class StreamingSpeech(
         }
     }
 
-    // FINISH CHAT VOICE
+    // FINISH CHAT AND SPEAK
 
     fun finish(onComplete: (() -> Unit)? = null) {
+
         if (isReleased) {
             onComplete?.invoke()
             return
@@ -99,7 +100,7 @@ class StreamingSpeech(
                 try {
                     generateAndPlay(text)
                 } catch (_: Exception) {
-                    // Voice failure should not crash chat.
+                    // Prevent voice errors from crashing chat.
                 } finally {
                     onComplete?.invoke()
                 }
@@ -109,7 +110,7 @@ class StreamingSpeech(
         }
     }
 
-    // PREVIEW ANY SELECTED GEMINI VOICE
+    // PREVIEW SELECTED VOICE
 
     fun previewVoice(
         apiKey: String,
@@ -118,27 +119,37 @@ class StreamingSpeech(
         samplePersona: Persona,
         onComplete: ((Boolean, String?) -> Unit)? = null
     ) {
+
         if (isReleased) {
-            onComplete?.invoke(false, "Voice service is closed.")
+            onComplete?.invoke(
+                false,
+                "Voice service is closed."
+            )
             return
         }
 
         if (apiKey.isBlank()) {
-            onComplete?.invoke(false, "Enter your Gemini API key first.")
+            onComplete?.invoke(
+                false,
+                "Enter your Gemini API key first."
+            )
             return
         }
 
         if (voiceName.isBlank() || sampleText.isBlank()) {
-            onComplete?.invoke(false, "Voice or sample text is missing.")
+            onComplete?.invoke(
+                false,
+                "Voice or sample text is missing."
+            )
             return
         }
 
-        // Stop previous preview before starting another.
         stop()
         isStopped = false
 
         try {
             executor.execute {
+
                 try {
                     generateAndPlay(
                         text = sampleText,
@@ -147,9 +158,12 @@ class StreamingSpeech(
                         personaOverride = samplePersona
                     )
 
-                    onComplete?.invoke(true, null)
+                    if (!isStopped && !isReleased) {
+                        onComplete?.invoke(true, null)
+                    }
 
                 } catch (e: Exception) {
+
                     if (!isStopped && !isReleased) {
                         onComplete?.invoke(
                             false,
@@ -158,8 +172,12 @@ class StreamingSpeech(
                     }
                 }
             }
+
         } catch (_: RejectedExecutionException) {
-            onComplete?.invoke(false, "Voice service is unavailable.")
+            onComplete?.invoke(
+                false,
+                "Voice service is unavailable."
+            )
         }
     }
 
@@ -171,6 +189,7 @@ class StreamingSpeech(
         voiceOverride: String? = null,
         personaOverride: Persona = persona
     ) {
+
         if (isStopped || isReleased) return
 
         val apiKey = apiKeyOverride
@@ -190,7 +209,12 @@ class StreamingSpeech(
                 AppPreferences.getLunaVoice(appContext)
         }
 
+        if (voiceName.isBlank()) {
+            throw IOException("No voice selected.")
+        }
+
         val voiceStyle = when (personaOverride) {
+
             Persona.ULTRON ->
                 "Speak as a mature, calm and confident assistant. Use a natural deep-sounding delivery, clear pronunciation and conversational pauses."
 
@@ -198,41 +222,61 @@ class StreamingSpeech(
                 "Speak as a warm, gentle and friendly assistant. Use natural conversational rhythm, clear pronunciation and soft delivery."
         }
 
-        val part = JSONObject()
+        // TEXT INPUT
+
+        val textPart = JSONObject()
+            .put("type", "text")
             .put("text", text)
             .put(
-                "speechMetadata",
-                JSONObject().put("style", voiceStyle)
+                "annotations",
+                JSONArray().put(
+                    JSONObject()
+                        .put("type", "speech_metadata")
+                        .put("style", voiceStyle)
+                )
             )
 
-        val contents = JSONArray().put(
-            JSONObject()
-                .put("role", "user")
-                .put("parts", JSONArray().put(part))
+        val userInput = JSONObject()
+            .put("type", "user_input")
+            .put(
+                "content",
+                JSONArray().put(textPart)
+            )
+
+        // VOICE CONFIGURATION
+
+        val speechConfig = JSONArray().put(
+            JSONObject().put(
+                "voice",
+                voiceName
+            )
         )
 
         val generationConfig = JSONObject()
             .put(
-                "responseModalities",
-                JSONArray().put("AUDIO")
+                "speech_config",
+                speechConfig
             )
-            .put(
-                "speechConfig",
-                JSONObject().put(
-                    "voiceConfig",
-                    JSONObject().put(
-                        "prebuiltVoiceConfig",
-                        JSONObject().put("voiceName", voiceName)
-                    )
-                )
-            )
+
+        // FINAL REQUEST
 
         val requestBody = JSONObject()
-            .put("contents", contents)
-            .put("generationConfig", generationConfig)
+            .put("model", MODEL)
+            .put(
+                "input",
+                JSONArray().put(userInput)
+            )
+            .put(
+                "response_format",
+                JSONObject().put("type", "audio")
+            )
+            .put(
+                "generation_config",
+                generationConfig
+            )
 
         val request = Request.Builder()
-            .url("$BASE_URL$MODEL:generateContent")
+            .url(BASE_URL)
             .addHeader("x-goog-api-key", apiKey)
             .addHeader("Content-Type", "application/json")
             .post(
@@ -245,14 +289,16 @@ class StreamingSpeech(
         currentCall = call
 
         try {
+
             val audioBytes = call.execute().use { response ->
 
+                val responseText =
+                    response.body?.string().orEmpty()
+
                 if (!response.isSuccessful) {
-                    val errorBody =
-                        response.body?.string().orEmpty()
 
                     val message = try {
-                        JSONObject(errorBody)
+                        JSONObject(responseText)
                             .optJSONObject("error")
                             ?.optString("message")
                     } catch (_: Exception) {
@@ -260,13 +306,14 @@ class StreamingSpeech(
                     }
 
                     throw IOException(
-                        message ?: "Gemini TTS error: HTTP ${response.code}"
+                        message?.takeIf { it.isNotBlank() }
+                            ?: "Gemini TTS error: HTTP ${response.code}"
                     )
                 }
 
-                val responseText =
-                    response.body?.string()
-                        ?: throw IOException("Empty TTS response.")
+                if (responseText.isBlank()) {
+                    throw IOException("Empty Gemini response.")
+                }
 
                 extractAudio(responseText)
             }
@@ -276,50 +323,86 @@ class StreamingSpeech(
             playAudio(audioBytes)
 
         } finally {
+
             if (currentCall === call) {
                 currentCall = null
             }
         }
     }
 
-    // EXTRACT AUDIO FROM RESPONSE
+    // EXTRACT AUDIO
 
-    private fun extractAudio(responseText: String): ByteArray {
+    private fun extractAudio(
+        responseText: String
+    ): ByteArray {
+
         val json = JSONObject(responseText)
 
-        val candidates =
-            json.optJSONArray("candidates")
-                ?: throw IOException("No audio candidate returned.")
+        // Standard Interactions API response
 
-        if (candidates.length() == 0) {
-            throw IOException("Gemini returned no audio.")
+        val outputAudio = json.optJSONObject("output_audio")
+
+        val directData = outputAudio
+            ?.optString("data")
+            ?.takeIf { it.isNotBlank() }
+
+        if (directData != null) {
+            return decodeAudio(directData)
         }
 
-        val parts = candidates
-            .optJSONObject(0)
-            ?.optJSONObject("content")
-            ?.optJSONArray("parts")
-            ?: throw IOException("Audio content is missing.")
+        // Alternative response: steps
 
-        for (i in 0 until parts.length()) {
-            val part = parts.optJSONObject(i) ?: continue
+        val steps = json.optJSONArray("steps")
+            ?: throw IOException(
+                "Gemini returned no audio output."
+            )
 
-            val inlineData =
-                part.optJSONObject("inlineData")
-                    ?: part.optJSONObject("inline_data")
+        for (i in 0 until steps.length()) {
+
+            val step = steps.optJSONObject(i) ?: continue
+
+            if (step.optString("type") != "model_output") {
+                continue
+            }
+
+            val contents = step.optJSONArray("content")
+                ?: continue
+
+            for (j in 0 until contents.length()) {
+
+                val content = contents.optJSONObject(j)
                     ?: continue
 
-            val encoded = inlineData.optString("data")
+                if (content.optString("type") != "audio") {
+                    continue
+                }
 
-            if (encoded.isNotBlank()) {
-                return Base64.decode(encoded, Base64.DEFAULT)
+                val encoded = content.optString("data")
+
+                if (encoded.isNotBlank()) {
+                    return decodeAudio(encoded)
+                }
             }
         }
 
-        throw IOException("Gemini did not return audio data.")
+        throw IOException(
+            "Gemini did not return audio data."
+        )
     }
 
-    // AUDIO DATA
+    private fun decodeAudio(encoded: String): ByteArray {
+
+        return try {
+            Base64.decode(
+                encoded,
+                Base64.DEFAULT
+            )
+        } catch (_: Exception) {
+            throw IOException("Invalid audio data received.")
+        }
+    }
+
+    // PCM AUDIO DATA
 
     private data class PcmData(
         val bytes: ByteArray,
@@ -327,16 +410,40 @@ class StreamingSpeech(
         val channels: Int
     )
 
+    // PARSE WAV OR RAW PCM
+
     private fun parseAudio(bytes: ByteArray): PcmData {
-        if (bytes.size < 44) {
-            return PcmData(bytes, 24000, 1)
+
+        if (bytes.isEmpty()) {
+            throw IOException("Audio data is empty.")
         }
 
-        val header = String(bytes, 0, 4, Charsets.US_ASCII)
-        val wave = String(bytes, 8, 4, Charsets.US_ASCII)
+        if (bytes.size < 12) {
+            throw IOException("Audio response is too small.")
+        }
+
+        val header = String(
+            bytes,
+            0,
+            4,
+            Charsets.US_ASCII
+        )
+
+        val wave = String(
+            bytes,
+            8,
+            4,
+            Charsets.US_ASCII
+        )
+
+        // Raw PCM fallback
 
         if (header != "RIFF" || wave != "WAVE") {
-            return PcmData(bytes, 24000, 1)
+            return PcmData(
+                bytes = bytes,
+                sampleRate = 24000,
+                channels = 1
+            )
         }
 
         var offset = 12
@@ -344,7 +451,11 @@ class StreamingSpeech(
         var channels = 1
         var audioData: ByteArray? = null
 
+        var audioFormat = 0
+        var bitsPerSample = 0
+
         while (offset + 8 <= bytes.size) {
+
             val chunkName = String(
                 bytes,
                 offset,
@@ -352,30 +463,50 @@ class StreamingSpeech(
                 Charsets.US_ASCII
             )
 
-            val chunkSize = readInt(bytes, offset + 4)
+            val chunkSize = readInt(
+                bytes,
+                offset + 4
+            )
+
             val dataStart = offset + 8
 
-            if (chunkSize < 0 ||
+            if (
+                chunkSize < 0 ||
                 dataStart.toLong() + chunkSize > bytes.size
-            ) break
+            ) {
+                break
+            }
 
             when (chunkName) {
-                "fmt " -> {
-                    if (chunkSize >= 16) {
-                        val format = readShort(bytes, dataStart)
-                        channels = readShort(bytes, dataStart + 2)
-                        sampleRate = readInt(bytes, dataStart + 4)
-                        val bits = readShort(bytes, dataStart + 14)
 
-                        if (format != 1 || bits != 16) {
-                            throw IOException(
-                                "Unsupported audio format."
-                            )
-                        }
+                "fmt " -> {
+
+                    if (chunkSize >= 16) {
+
+                        audioFormat = readShort(
+                            bytes,
+                            dataStart
+                        )
+
+                        channels = readShort(
+                            bytes,
+                            dataStart + 2
+                        )
+
+                        sampleRate = readInt(
+                            bytes,
+                            dataStart + 4
+                        )
+
+                        bitsPerSample = readShort(
+                            bytes,
+                            dataStart + 14
+                        )
                     }
                 }
 
                 "data" -> {
+
                     audioData = bytes.copyOfRange(
                         dataStart,
                         dataStart + chunkSize
@@ -383,35 +514,69 @@ class StreamingSpeech(
                 }
             }
 
-            offset = dataStart + chunkSize + (chunkSize % 2)
+            offset = dataStart + chunkSize +
+                (chunkSize % 2)
         }
 
-        if (sampleRate <= 0 || channels !in 1..2) {
-            throw IOException("Invalid audio properties.")
+        if (audioFormat != 1 || bitsPerSample != 16) {
+            throw IOException(
+                "Unsupported WAV audio format."
+            )
+        }
+
+        if (
+            sampleRate <= 0 ||
+            channels !in 1..2
+        ) {
+            throw IOException(
+                "Invalid audio properties."
+            )
         }
 
         return PcmData(
-            audioData ?: throw IOException("WAV audio data missing."),
-            sampleRate,
-            channels
+            bytes = audioData
+                ?: throw IOException("WAV audio data missing."),
+            sampleRate = sampleRate,
+            channels = channels
         )
     }
 
-    private fun readShort(bytes: ByteArray, offset: Int): Int {
+    private fun readShort(
+        bytes: ByteArray,
+        offset: Int
+    ): Int {
+
         return (bytes[offset].toInt() and 0xFF) or
-            ((bytes[offset + 1].toInt() and 0xFF) shl 8)
+            (
+                (bytes[offset + 1].toInt() and 0xFF)
+                    shl 8
+            )
     }
 
-    private fun readInt(bytes: ByteArray, offset: Int): Int {
+    private fun readInt(
+        bytes: ByteArray,
+        offset: Int
+    ): Int {
+
         return (bytes[offset].toInt() and 0xFF) or
-            ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
-            ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
-            ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+            (
+                (bytes[offset + 1].toInt() and 0xFF)
+                    shl 8
+            ) or
+            (
+                (bytes[offset + 2].toInt() and 0xFF)
+                    shl 16
+            ) or
+            (
+                (bytes[offset + 3].toInt() and 0xFF)
+                    shl 24
+            )
     }
 
     // PLAY AUDIO
 
     private fun playAudio(bytes: ByteArray) {
+
         if (isStopped || isReleased) return
 
         val pcm = parseAudio(bytes)
@@ -421,7 +586,7 @@ class StreamingSpeech(
         }
 
         val channelConfig =
-            if (pcm.channels >= 2) {
+            if (pcm.channels == 2) {
                 AudioFormat.CHANNEL_OUT_STEREO
             } else {
                 AudioFormat.CHANNEL_OUT_MONO
@@ -434,22 +599,55 @@ class StreamingSpeech(
         )
 
         if (minBuffer <= 0) {
-            throw IOException("Audio output is not supported.")
+            throw IOException(
+                "Audio output is not supported."
+            )
         }
 
-        val track = AudioTrack(
-            AudioManager.STREAM_MUSIC,
-            pcm.sampleRate,
-            channelConfig,
-            AudioFormat.ENCODING_PCM_16BIT,
-            maxOf(minBuffer, 8192),
-            AudioTrack.MODE_STREAM
+        val bufferSize = maxOf(
+            minBuffer,
+            8192
         )
+
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(
+                        AudioAttributes.USAGE_MEDIA
+                    )
+                    .setContentType(
+                        AudioAttributes.CONTENT_TYPE_SPEECH
+                    )
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(
+                        AudioFormat.ENCODING_PCM_16BIT
+                    )
+                    .setSampleRate(pcm.sampleRate)
+                    .setChannelMask(channelConfig)
+                    .build()
+            )
+            .setBufferSizeInBytes(bufferSize)
+            .setTransferMode(
+                AudioTrack.MODE_STREAM
+            )
+            .build()
 
         currentTrack = track
 
         try {
+
             if (isStopped || isReleased) return
+
+            if (
+                track.state != AudioTrack.STATE_INITIALIZED
+            ) {
+                throw IOException(
+                    "AudioTrack initialization failed."
+                )
+            }
 
             track.play()
 
@@ -460,6 +658,7 @@ class StreamingSpeech(
                 !isStopped &&
                 !isReleased
             ) {
+
                 val written = track.write(
                     pcm.bytes,
                     offset,
@@ -467,7 +666,9 @@ class StreamingSpeech(
                 )
 
                 if (written < 0) {
-                    throw IOException("Audio playback failed.")
+                    throw IOException(
+                        "Audio playback failed: $written"
+                    )
                 }
 
                 if (written == 0) {
@@ -478,21 +679,23 @@ class StreamingSpeech(
                 offset += written
             }
 
-            if (!isStopped && !isReleased) {
-                val bytesPerFrame = 2 * pcm.channels
-                val totalFrames =
-                    pcm.bytes.size.toLong() / bytesPerFrame
+            // Wait until audio finishes playing
 
-                while (
-                    track.playbackHeadPosition.toLong() < totalFrames &&
-                    !isStopped &&
-                    !isReleased
-                ) {
-                    Thread.sleep(30)
-                }
+            val bytesPerFrame = 2 * pcm.channels
+
+            val totalFrames =
+                pcm.bytes.size.toLong() / bytesPerFrame
+
+            while (
+                track.playbackHeadPosition.toLong() < totalFrames &&
+                !isStopped &&
+                !isReleased
+            ) {
+                Thread.sleep(30)
             }
 
         } finally {
+
             try {
                 track.pause()
                 track.flush()
@@ -511,15 +714,17 @@ class StreamingSpeech(
     // START NEW CHAT SESSION
 
     fun start() {
+
         if (isReleased) return
 
         stop()
         isStopped = false
     }
 
-    // STOP VOICE OR PREVIEW
+    // STOP AUDIO
 
     fun stop() {
+
         isStopped = true
 
         synchronized(lock) {
@@ -537,15 +742,19 @@ class StreamingSpeech(
         }
     }
 
-    // RELEASE
+    // RELEASE AUDIO SERVICE
 
     fun release() {
+
         if (isReleased) return
 
         stop()
+
         isReleased = true
 
         executor.shutdownNow()
+
         client.dispatcher.cancelAll()
+        client.connectionPool.evictAll()
     }
 }
