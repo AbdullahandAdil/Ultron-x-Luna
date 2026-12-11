@@ -43,10 +43,6 @@ fun SettingsScreen(
         mutableStateOf(AppPreferences.isVoiceEnabled(context))
     }
 
-    var voicePersonality by remember {
-        mutableStateOf(AppPreferences.getVoicePersonality(context))
-    }
-
     var languageExpanded by remember { mutableStateOf(false) }
     var modeExpanded by remember { mutableStateOf(false) }
     var nicknameExpanded by remember { mutableStateOf(false) }
@@ -338,40 +334,6 @@ fun SettingsScreen(
                         checkedTrackColor = SettingsGold
                     )
                 )
-            }
-        }
-
-        SettingsCard(
-            title = "Voice Personality",
-            description = if (selectedPersona == Persona.ULTRON)
-                "ULTRON is designed for a deep, calm voice"
-            else
-                "LUNA is designed for a soft, friendly voice"
-        ) {
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("Automatic", "Deep", "Soft").forEach { option ->
-                    FilterChip(
-                        selected = voicePersonality == option,
-                        onClick = {
-                            voicePersonality = option
-                            AppPreferences.saveVoicePersonality(
-                                context,
-                                option
-                            )
-                        },
-                        label = {
-                            Text(option, fontSize = 11.sp)
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = SettingsGold,
-                            selectedLabelColor = SettingsDark,
-                            labelColor = SettingsText
-                        )
-                    )
-                }
             }
         }
 
