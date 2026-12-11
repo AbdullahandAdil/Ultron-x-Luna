@@ -447,7 +447,8 @@ fun ChatScreen(
         selectedImageBitmap = null
         isSending = true
 
-        speech.stop()
+        // Start a fresh TTS session for this response.
+        speech.start()
 
         sendJob = scope.launch {
 
