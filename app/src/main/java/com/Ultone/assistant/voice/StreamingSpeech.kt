@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.util.Base64
 import com.ultone.assistant.data.AIProviderPreferences
+import com.ultone.assistant.data.AppPreferences
 import com.ultone.assistant.data.Persona
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
@@ -44,7 +45,6 @@ class StreamingSpeech(
         .build()
 
     private val executor = Executors.newSingleThreadExecutor()
-
     private val textBuffer = StringBuilder()
 
     @Volatile
@@ -61,6 +61,8 @@ class StreamingSpeech(
 
     private val lock = Any()
 
+    // CHAT TEXT BUFFER
+
     fun addText(chunk: String) {
         if (isReleased || chunk.isEmpty()) return
 
@@ -70,6 +72,8 @@ class StreamingSpeech(
             }
         }
     }
+
+    // FINISH CHAT VOICE
 
     fun finish(onComplete: (() -> Unit)? = null) {
         if (isReleased) {
@@ -105,28 +109,93 @@ class StreamingSpeech(
         }
     }
 
-    private fun generateAndPlay(text: String) {
+    // PREVIEW ANY SELECTED GEMINI VOICE
+
+    fun previewVoice(
+        apiKey: String,
+        voiceName: String,
+        sampleText: String,
+        samplePersona: Persona,
+        onComplete: ((Boolean, String?) -> Unit)? = null
+    ) {
+        if (isReleased) {
+            onComplete?.invoke(false, "Voice service is closed.")
+            return
+        }
+
+        if (apiKey.isBlank()) {
+            onComplete?.invoke(false, "Enter your Gemini API key first.")
+            return
+        }
+
+        if (voiceName.isBlank() || sampleText.isBlank()) {
+            onComplete?.invoke(false, "Voice or sample text is missing.")
+            return
+        }
+
+        // Stop previous preview before starting another.
+        stop()
+        isStopped = false
+
+        try {
+            executor.execute {
+                try {
+                    generateAndPlay(
+                        text = sampleText,
+                        apiKeyOverride = apiKey,
+                        voiceOverride = voiceName,
+                        personaOverride = samplePersona
+                    )
+
+                    onComplete?.invoke(true, null)
+
+                } catch (e: Exception) {
+                    if (!isStopped && !isReleased) {
+                        onComplete?.invoke(
+                            false,
+                            e.message ?: "Voice preview failed."
+                        )
+                    }
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            onComplete?.invoke(false, "Voice service is unavailable.")
+        }
+    }
+
+    // GENERATE GEMINI AUDIO
+
+    private fun generateAndPlay(
+        text: String,
+        apiKeyOverride: String? = null,
+        voiceOverride: String? = null,
+        personaOverride: Persona = persona
+    ) {
         if (isStopped || isReleased) return
 
-        val apiKey = AIProviderPreferences
-            .getActiveApiKey(appContext)
-            ?.trim()
+        val apiKey = apiKeyOverride
+            ?: AIProviderPreferences
+                .getActiveApiKey(appContext)
+                ?.trim()
 
         if (apiKey.isNullOrEmpty()) {
             throw IOException("Gemini API key is missing.")
         }
 
-        val voiceName = when (persona) {
-            Persona.ULTRON -> "Gacrux"
-            Persona.LUNA -> "Achernar"
-        }
-
-        val voiceStyle = when (persona) {
+        val voiceName = voiceOverride ?: when (personaOverride) {
             Persona.ULTRON ->
-                "Speak as a mature, calm and confident male assistant. Use a natural deep-sounding delivery, clear pronunciation and conversational pauses."
+                AppPreferences.getUltronVoice(appContext)
 
             Persona.LUNA ->
-                "Speak as a warm, gentle and friendly female assistant. Use natural conversational rhythm, clear pronunciation and soft delivery."
+                AppPreferences.getLunaVoice(appContext)
+        }
+
+        val voiceStyle = when (personaOverride) {
+            Persona.ULTRON ->
+                "Speak as a mature, calm and confident assistant. Use a natural deep-sounding delivery, clear pronunciation and conversational pauses."
+
+            Persona.LUNA ->
+                "Speak as a warm, gentle and friendly assistant. Use natural conversational rhythm, clear pronunciation and soft delivery."
         }
 
         val part = JSONObject()
@@ -213,6 +282,8 @@ class StreamingSpeech(
         }
     }
 
+    // EXTRACT AUDIO FROM RESPONSE
+
     private fun extractAudio(responseText: String): ByteArray {
         val json = JSONObject(responseText)
 
@@ -247,6 +318,8 @@ class StreamingSpeech(
 
         throw IOException("Gemini did not return audio data.")
     }
+
+    // AUDIO DATA
 
     private data class PcmData(
         val bytes: ByteArray,
@@ -310,8 +383,7 @@ class StreamingSpeech(
                 }
             }
 
-            offset = dataStart + chunkSize +
-                (chunkSize % 2)
+            offset = dataStart + chunkSize + (chunkSize % 2)
         }
 
         if (sampleRate <= 0 || channels !in 1..2) {
@@ -336,6 +408,8 @@ class StreamingSpeech(
             ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
             ((bytes[offset + 3].toInt() and 0xFF) shl 24)
     }
+
+    // PLAY AUDIO
 
     private fun playAudio(bytes: ByteArray) {
         if (isStopped || isReleased) return
@@ -434,13 +508,16 @@ class StreamingSpeech(
         }
     }
 
-    // Start a fresh TTS session for the next message.
+    // START NEW CHAT SESSION
+
     fun start() {
         if (isReleased) return
 
         stop()
         isStopped = false
     }
+
+    // STOP VOICE OR PREVIEW
 
     fun stop() {
         isStopped = true
@@ -459,6 +536,8 @@ class StreamingSpeech(
         } catch (_: Exception) {
         }
     }
+
+    // RELEASE
 
     fun release() {
         if (isReleased) return
