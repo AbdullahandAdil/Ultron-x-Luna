@@ -5,9 +5,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -18,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ultone.assistant.components.BottomNavigationBar
@@ -33,8 +38,9 @@ import java.io.File
 
 enum class AppPage {
     SPLASH,
-    PERMISSIONS,
+    LOADING,
     GEMINI_API_SETUP,
+    PERMISSIONS,
     CUSTOMIZE,
     HOME,
     CHAT,
@@ -67,7 +73,7 @@ fun UltronLunaApp() {
 
     val context = LocalContext.current
 
-    // Remove old Local AI model files once when the app starts.
+    // Remove old Local AI model files once.
     LaunchedEffect(Unit) {
         runCatching {
             File(
@@ -93,36 +99,45 @@ fun UltronLunaApp() {
         mutableStateOf(AppPreferences.getUserName(context))
     }
 
-    // FIRST LAUNCH SCREEN SELECTION
+    // SPLASH -> LOADING -> FIRST SCREEN
 
     LaunchedEffect(currentPage) {
 
-        if (currentPage == AppPage.SPLASH) {
+        when (currentPage) {
 
-            delay(1800)
+            AppPage.SPLASH -> {
+                delay(1800)
+                currentPage = AppPage.LOADING
+            }
 
-            currentPage = when {
+            AppPage.LOADING -> {
+                delay(1200)
 
-                AppPreferences.isSetupComplete(context) -> {
-                    AppPage.HOME
-                }
+                currentPage = when {
 
-                !AppPreferences.isPermissionsComplete(context) -> {
-                    AppPage.PERMISSIONS
-                }
+                    AppPreferences.isSetupComplete(context) -> {
+                        AppPage.HOME
+                    }
 
-                !AppPreferences.isGeminiApiComplete(context) ||
-                    !AIProviderPreferences.hasApiKey(
-                        context,
-                        AIProvider.GEMINI
-                    ) -> {
-                    AppPage.GEMINI_API_SETUP
-                }
+                    !AppPreferences.isGeminiApiComplete(context) ||
+                        !AIProviderPreferences.hasApiKey(
+                            context,
+                            AIProvider.GEMINI
+                        ) -> {
+                        AppPage.GEMINI_API_SETUP
+                    }
 
-                else -> {
-                    AppPage.CUSTOMIZE
+                    !AppPreferences.isPermissionsComplete(context) -> {
+                        AppPage.PERMISSIONS
+                    }
+
+                    else -> {
+                        AppPage.CUSTOMIZE
+                    }
                 }
             }
+
+            else -> Unit
         }
     }
 
@@ -154,192 +169,268 @@ fun UltronLunaApp() {
         currentPage = previousPage
     }
 
-    when (currentPage) {
+    // SMOOTH SCREEN TRANSITIONS
 
-        AppPage.SPLASH -> {
-            SplashScreen()
-        }
+    Crossfade(
+        targetState = currentPage,
+        animationSpec = tween(
+            durationMillis = 400,
+            easing = FastOutSlowInEasing
+        ),
+        label = "AppScreenTransition"
+    ) { page ->
 
-        // PERMISSIONS
+        when (page) {
 
-        AppPage.PERMISSIONS -> {
+            // SPLASH
 
-            PermissionsSetupScreen(
-                onContinue = {
+            AppPage.SPLASH -> {
+                SplashScreen()
+            }
 
-                    AppPreferences.setPermissionsComplete(
-                        context,
-                        true
-                    )
+            // LOADING
 
-                    currentPage = AppPage.GEMINI_API_SETUP
-                }
-            )
-        }
+            AppPage.LOADING -> {
+                AppLoadingScreen()
+            }
 
-        // GEMINI API SETUP
+            // GEMINI API SETUP
 
-        AppPage.GEMINI_API_SETUP -> {
+            AppPage.GEMINI_API_SETUP -> {
 
-            GeminiApiSetupScreen(
-                onContinue = { apiKey ->
+                GeminiApiSetupScreen(
+                    onContinue = { apiKey ->
 
-                    val cleanApiKey = apiKey.trim()
+                        val cleanApiKey = apiKey.trim()
 
-                    if (cleanApiKey.isNotEmpty()) {
+                        if (cleanApiKey.isNotEmpty()) {
 
-                        SecureApiKeyStorage.saveGeminiApiKey(
-                            context,
-                            cleanApiKey
-                        )
+                            SecureApiKeyStorage.saveGeminiApiKey(
+                                context,
+                                cleanApiKey
+                            )
 
-                        AIProviderPreferences.saveProvider(
-                            context,
-                            AIProvider.GEMINI
-                        )
+                            AIProviderPreferences.saveProvider(
+                                context,
+                                AIProvider.GEMINI
+                            )
 
-                        AppPreferences.setGeminiApiComplete(
+                            AppPreferences.setGeminiApiComplete(
+                                context,
+                                true
+                            )
+
+                            currentPage = AppPage.PERMISSIONS
+                        }
+                    }
+                )
+            }
+
+            // PERMISSIONS
+
+            AppPage.PERMISSIONS -> {
+
+                PermissionsSetupScreen(
+                    onContinue = {
+
+                        AppPreferences.setPermissionsComplete(
                             context,
                             true
                         )
 
                         currentPage = AppPage.CUSTOMIZE
                     }
-                }
-            )
-        }
+                )
+            }
 
-        // CUSTOMIZE
+            // CUSTOMIZE
 
-        AppPage.CUSTOMIZE -> {
+            AppPage.CUSTOMIZE -> {
 
-            CustomizeScreen(
-                selectedPersona = selectedPersona,
-                userName = userName,
-
-                onPersonaSelected = {
-                    updatePersona(it)
-                },
-
-                onNameChanged = {
-                    userName = it
-                },
-
-                onSave = {
-
-                    AppPreferences.saveUserName(
-                        context,
-                        userName
-                    )
-
-                    AppPreferences.savePersona(
-                        context,
-                        selectedPersona
-                    )
-
-                    AppPreferences.setCustomizeComplete(
-                        context,
-                        true
-                    )
-
-                    AppPreferences.setSetupComplete(
-                        context,
-                        true
-                    )
-
-                    currentPage = AppPage.HOME
-                },
-
-                onSettingsClick = {
-                    openSettings()
-                }
-            )
-        }
-
-        // HOME
-
-        AppPage.HOME -> {
-
-            HomeScreen(
-                selectedPersona = selectedPersona,
-                userName = userName,
-
-                onNavigate = {
-                    navigate(it)
-                },
-
-                onSettingsClick = {
-                    openSettings()
-                }
-            )
-        }
-
-        // CHAT
-
-        AppPage.CHAT -> {
-
-            PageWithNavigation(
-                selectedPage = AppPage.CHAT,
-                onNavigate = { navigate(it) },
-                onSettingsClick = { openSettings() }
-            ) {
-                ChatScreen(
+                CustomizeScreen(
                     selectedPersona = selectedPersona,
-                    userName = userName
+                    userName = userName,
+
+                    onPersonaSelected = {
+                        updatePersona(it)
+                    },
+
+                    onNameChanged = {
+                        userName = it
+                    },
+
+                    onSave = {
+
+                        AppPreferences.saveUserName(
+                            context,
+                            userName
+                        )
+
+                        AppPreferences.savePersona(
+                            context,
+                            selectedPersona
+                        )
+
+                        AppPreferences.setCustomizeComplete(
+                            context,
+                            true
+                        )
+
+                        AppPreferences.setSetupComplete(
+                            context,
+                            true
+                        )
+
+                        currentPage = AppPage.HOME
+                    },
+
+                    onSettingsClick = {
+                        openSettings()
+                    }
+                )
+            }
+
+            // HOME
+
+            AppPage.HOME -> {
+
+                HomeScreen(
+                    selectedPersona = selectedPersona,
+                    userName = userName,
+
+                    onNavigate = {
+                        navigate(it)
+                    },
+
+                    onSettingsClick = {
+                        openSettings()
+                    }
+                )
+            }
+
+            // CHAT
+
+            AppPage.CHAT -> {
+
+                PageWithNavigation(
+                    selectedPage = AppPage.CHAT,
+                    onNavigate = { navigate(it) },
+                    onSettingsClick = { openSettings() }
+                ) {
+                    ChatScreen(
+                        selectedPersona = selectedPersona,
+                        userName = userName
+                    )
+                }
+            }
+
+            // AGENTS
+
+            AppPage.AGENTS -> {
+
+                PageWithNavigation(
+                    selectedPage = AppPage.AGENTS,
+                    onNavigate = { navigate(it) },
+                    onSettingsClick = { openSettings() }
+                ) {
+                    AgentsScreen()
+                }
+            }
+
+            // HISTORY
+
+            AppPage.HISTORY -> {
+
+                PageWithNavigation(
+                    selectedPage = AppPage.HISTORY,
+                    onNavigate = { navigate(it) },
+                    onSettingsClick = { openSettings() }
+                ) {
+                    HistoryScreen()
+                }
+            }
+
+            // ABOUT
+
+            AppPage.ABOUT -> {
+
+                PageWithNavigation(
+                    selectedPage = AppPage.ABOUT,
+                    onNavigate = { navigate(it) },
+                    onSettingsClick = { openSettings() }
+                ) {
+                    AboutScreen()
+                }
+            }
+
+            // SETTINGS
+
+            AppPage.SETTINGS -> {
+
+                SettingsScreen(
+                    selectedPersona = selectedPersona,
+                    onPersonaChanged = {
+                        updatePersona(it)
+                    }
                 )
             }
         }
+    }
+}
 
-        // AGENTS
+// LOADING SCREEN
 
-        AppPage.AGENTS -> {
+@Composable
+fun AppLoadingScreen() {
 
-            PageWithNavigation(
-                selectedPage = AppPage.AGENTS,
-                onNavigate = { navigate(it) },
-                onSettingsClick = { openSettings() }
-            ) {
-                AgentsScreen()
-            }
-        }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF080B14)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
 
-        // HISTORY
+        Image(
+            painter = painterResource(
+                id = R.drawable.app_logo
+            ),
+            contentDescription = "Ultron x Luna",
+            modifier = Modifier.size(105.dp),
+            contentScale = ContentScale.Fit
+        )
 
-        AppPage.HISTORY -> {
+        Spacer(
+            modifier = Modifier.height(28.dp)
+        )
 
-            PageWithNavigation(
-                selectedPage = AppPage.HISTORY,
-                onNavigate = { navigate(it) },
-                onSettingsClick = { openSettings() }
-            ) {
-                HistoryScreen()
-            }
-        }
+        CircularProgressIndicator(
+            modifier = Modifier.size(35.dp),
+            color = Color(0xFFFFC857),
+            strokeWidth = 3.dp
+        )
 
-        // ABOUT
+        Spacer(
+            modifier = Modifier.height(20.dp)
+        )
 
-        AppPage.ABOUT -> {
+        Text(
+            text = "Preparing your assistant...",
+            color = Color(0xFFE8EAF0),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium
+        )
 
-            PageWithNavigation(
-                selectedPage = AppPage.ABOUT,
-                onNavigate = { navigate(it) },
-                onSettingsClick = { openSettings() }
-            ) {
-                AboutScreen()
-            }
-        }
+        Spacer(
+            modifier = Modifier.height(8.dp)
+        )
 
-        // SETTINGS
-
-        AppPage.SETTINGS -> {
-
-            SettingsScreen(
-                selectedPersona = selectedPersona,
-                onPersonaChanged = {
-                    updatePersona(it)
-                }
-            )
-        }
+        Text(
+            text = "ULTRON x LUNA",
+            color = Color(0xFFFFC857),
+            fontSize = 12.sp,
+            letterSpacing = 3.sp
+        )
     }
 }
 
@@ -426,7 +517,7 @@ fun PageWithNavigation(
                 .background(Color(0xFF263448))
         )
 
-        // SCREEN CONTENT AREA
+        // SCREEN CONTENT
 
         Box(
             modifier = Modifier
