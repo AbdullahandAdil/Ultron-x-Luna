@@ -58,7 +58,6 @@ fun CustomizeScreen(
     onSave: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
-    // Screen khulte hi koi persona selected nahi hoga.
     var chosenPersona by remember {
         mutableStateOf<Persona?>(null)
     }
@@ -95,7 +94,7 @@ fun CustomizeScreen(
             .fillMaxSize()
             .background(Dark)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
 
@@ -104,7 +103,7 @@ fun CustomizeScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(68.dp),
+                .height(58.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -114,14 +113,14 @@ fun CustomizeScreen(
                 Text(
                     text = "☰",
                     color = Color.White,
-                    fontSize = 29.sp
+                    fontSize = 27.sp
                 )
             }
 
             Image(
                 painter = painterResource(R.drawable.app_logo),
                 contentDescription = "App Logo",
-                modifier = Modifier.size(54.dp)
+                modifier = Modifier.size(48.dp)
             )
 
             Box(
@@ -132,24 +131,24 @@ fun CustomizeScreen(
                     Text(
                         text = "⚙",
                         color = Gold,
-                        fontSize = 30.sp
+                        fontSize = 28.sp
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(5.dp))
 
         Text(
             text = "PERSONAL AI ASSISTANT",
             color = Gold,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 3.sp,
+            letterSpacing = 2.5.sp,
             textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(42.dp))
+        Spacer(modifier = Modifier.height(28.dp))
 
         // MAIN HEADING
 
@@ -158,11 +157,11 @@ fun CustomizeScreen(
             color = Color(0xFFE7ECF8),
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp,
+            letterSpacing = 0.7.sp,
             textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(9.dp))
 
         Text(
             text = "One assistant. Two unique personalities.",
@@ -171,7 +170,7 @@ fun CustomizeScreen(
             textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(30.dp))
+        Spacer(modifier = Modifier.height(22.dp))
 
         // PERSONA CARDS
 
@@ -206,7 +205,7 @@ fun CustomizeScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(34.dp))
+        Spacer(modifier = Modifier.height(25.dp))
 
         // GREETING PREVIEW
 
@@ -216,20 +215,20 @@ fun CustomizeScreen(
             userName = userName
         )
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
         // NAME INPUT
 
         Text(
             text = "WHAT SHOULD I CALL YOU?",
             color = Color(0xFFE7ECF8),
-            fontSize = 15.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp,
+            letterSpacing = 0.8.sp,
             modifier = Modifier.fillMaxWidth()
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(11.dp))
 
         BasicTextField(
             value = userName,
@@ -237,30 +236,30 @@ fun CustomizeScreen(
             singleLine = true,
             textStyle = TextStyle(
                 color = Color(0xFFE7ECF8),
-                fontSize = 18.sp
+                fontSize = 17.sp
             ),
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
                     CardDark,
-                    RoundedCornerShape(18.dp)
+                    RoundedCornerShape(16.dp)
                 )
                 .border(
                     1.dp,
                     Color(0xFF344158),
-                    RoundedCornerShape(18.dp)
+                    RoundedCornerShape(16.dp)
                 )
                 .padding(
-                    horizontal = 18.dp,
-                    vertical = 19.dp
+                    horizontal = 17.dp,
+                    vertical = 17.dp
                 ),
             decorationBox = { innerTextField ->
                 Box {
                     if (userName.isEmpty()) {
                         Text(
-                            "Enter your name",
+                            text = "Enter your name",
                             color = MutedText,
-                            fontSize = 18.sp
+                            fontSize = 17.sp
                         )
                     }
                     innerTextField()
@@ -268,7 +267,7 @@ fun CustomizeScreen(
             }
         )
 
-        Spacer(modifier = Modifier.height(30.dp))
+        Spacer(modifier = Modifier.height(23.dp))
 
         // SAVE BUTTON
 
@@ -281,10 +280,10 @@ fun CustomizeScreen(
             enabled = chosenPersona != null,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp)
+                .height(55.dp)
                 .shadow(
-                    elevation = 10.dp,
-                    shape = RoundedCornerShape(20.dp),
+                    elevation = 9.dp,
+                    shape = RoundedCornerShape(17.dp),
                     ambientColor = Gold.copy(alpha = 0.20f),
                     spotColor = Gold.copy(alpha = 0.25f)
                 ),
@@ -294,29 +293,29 @@ fun CustomizeScreen(
                 disabledContainerColor = Color(0xFF394052),
                 disabledContentColor = Color(0xFF929DB2)
             ),
-            shape = RoundedCornerShape(20.dp)
+            shape = RoundedCornerShape(17.dp)
         ) {
             Text(
                 text = "SAVE & CONTINUE",
-                fontSize = 17.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 1.5.sp
+                letterSpacing = 1.2.sp
             )
         }
 
-        Spacer(modifier = Modifier.height(38.dp))
+        Spacer(modifier = Modifier.height(27.dp))
 
         // FOOTER
 
         Text(
             text = "TOGETHER, ALWAYS...",
             color = Gold,
-            fontSize = 15.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 2.5.sp
+            letterSpacing = 2.sp
         )
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(9.dp))
 
         Text(
             text = "One Assistant. Two Personalities. Endless Possibilities.",
@@ -325,7 +324,7 @@ fun CustomizeScreen(
             textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(28.dp))
+        Spacer(modifier = Modifier.height(22.dp))
     }
 }
 
@@ -343,7 +342,7 @@ private fun PersonaChoiceCard(
     onClick: () -> Unit
 ) {
     val lift by animateDpAsState(
-        targetValue = if (selected) (-9).dp else 0.dp,
+        targetValue = if (selected) (-5).dp else 0.dp,
         animationSpec = tween(300),
         label = "cardLift"
     )
@@ -361,7 +360,7 @@ private fun PersonaChoiceCard(
     )
 
     val elevation by animateDpAsState(
-        targetValue = if (selected) 15.dp else 3.dp,
+        targetValue = if (selected) 12.dp else 3.dp,
         animationSpec = tween(300),
         label = "cardElevation"
     )
@@ -371,24 +370,23 @@ private fun PersonaChoiceCard(
             .offset(y = lift)
             .shadow(
                 elevation = elevation,
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(22.dp),
                 ambientColor = accent.copy(alpha = 0.20f),
                 spotColor = accent.copy(alpha = 0.25f)
             )
             .border(
                 width = borderWidth,
                 color = borderColor,
-                shape = RoundedCornerShape(24.dp)
+                shape = RoundedCornerShape(22.dp)
             )
             .background(
                 Color(0xFF0D1523),
-                RoundedCornerShape(24.dp)
+                RoundedCornerShape(22.dp)
             )
             .clickable(onClick = onClick)
             .padding(9.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // PHOTO WITH SOFT ROUNDED CORNERS
 
         Image(
             painter = painterResource(imageId),
@@ -396,48 +394,50 @@ private fun PersonaChoiceCard(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(145.dp)
+                .height(140.dp)
                 .clip(RoundedCornerShape(13.dp))
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(11.dp))
 
         Text(
             text = persona.name,
             color = accent,
-            fontSize = 19.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp
+            letterSpacing = 0.8.sp
         )
 
         Spacer(modifier = Modifier.height(7.dp))
 
-        // SUBTITLE IN ONE LINE
+        // TWO-LINE SUBTITLE TO PREVENT CLIPPING
 
         Text(
             text = subtitle,
             color = Color(0xFFE0E5F0),
-            fontSize = 8.sp,
-            lineHeight = 11.sp,
-            maxLines = 1,
-            softWrap = false,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+            minLines = 2,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 28.dp)
         )
 
-        Spacer(modifier = Modifier.height(13.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         Button(
             onClick = onClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(42.dp),
+                .height(40.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = if (selected) accent else Color(0xFF26344A),
                 contentColor = if (selected) Color.Black else Color.White
             ),
-            shape = RoundedCornerShape(14.dp)
+            shape = RoundedCornerShape(13.dp)
         ) {
             Text(
                 text = if (selected) "✓ SELECTED" else "SELECT",
@@ -466,15 +466,18 @@ private fun GreetingPreviewCard(
         )
     )
 
-    val floatingTransition = rememberInfiniteTransition()
+    val floatingTransition = rememberInfiniteTransition(
+        label = "greetingFloat"
+    )
 
     val floatingOffset by floatingTransition.animateFloat(
-        initialValue = -5f,
-        targetValue = 5f,
+        initialValue = -3f,
+        targetValue = 3f,
         animationSpec = infiniteRepeatable(
             animation = tween(1800),
             repeatMode = RepeatMode.Reverse
-        )
+        ),
+        label = "greetingOffset"
     )
 
     Box(
@@ -485,7 +488,7 @@ private fun GreetingPreviewCard(
             }
             .background(
                 gradient,
-                RoundedCornerShape(28.dp)
+                RoundedCornerShape(24.dp)
             )
             .padding(1.5.dp)
     ) {
@@ -499,45 +502,45 @@ private fun GreetingPreviewCard(
                             Color(0xFF171225)
                         )
                     ),
-                    RoundedCornerShape(27.dp)
+                    RoundedCornerShape(23.dp)
                 )
                 .padding(
-                    horizontal = 16.dp,
-                    vertical = 23.dp
+                    horizontal = 14.dp,
+                    vertical = 17.dp
                 ),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = "GREETING PREVIEW",
                 color = MutedText,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp
-            )
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Text(
-                text = icon,
-                fontSize = 40.sp
+                letterSpacing = 1.8.sp
             )
 
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
+                text = icon,
+                fontSize = 34.sp
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
                 text = "$greeting, ${userName.ifBlank { "Boss" }}!",
                 color = Gold,
-                fontSize = 21.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(9.dp))
 
             Text(
                 text = "Your assistant is ready for you.",
                 color = MutedText,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 textAlign = TextAlign.Center
             )
         }
