@@ -505,11 +505,33 @@ fun ChatScreen(
                 if (!stopRequested && voiceEnabled) {
                     waitingForSpeech = true
 
-                    speech.finish {
-                        scope.launch {
-                            isSending = false
+                    speech.finish(
+                        onComplete = {
+                            scope.launch {
+                                isSending = false
+                            }
+                        },
+                        onError = { voiceError ->
+                            scope.launch {
+                                if (aiMessageIndex in messages.indices) {
+                                    val currentMessage =
+                                        messages[aiMessageIndex]
+
+                                    messages[aiMessageIndex] =
+                                        currentMessage.copy(
+                                            text = currentMessage.text +
+                                                "\n\n[Voice error: $voiceError]"
+                                        )
+
+                                    saveChatHistory(
+                                        context,
+                                        selectedPersona,
+                                        messages
+                                    )
+                                }
+                            }
                         }
-                    }
+                    )
                 }
 
                 saveChatHistory(
