@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,15 +51,18 @@ import java.util.Locale
 private val HomeBackground = Color(0xFF080B14)
 private val HomeCard = Color(0xFF111C2C)
 private val HomeGold = Color(0xFFD9AE50)
-private val HoloBlue = Color(0xFF35DFFF)
 
 @Composable
 fun HomeScreen(
     selectedPersona: Persona,
     userName: String,
     onNavigate: (AppPage) -> Unit,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    onVoiceClick: () -> Unit = {},
+    isVoiceRunning: Boolean = false,
+    voiceStatus: String = "Standby"
 ) {
+
     val context = LocalContext.current
 
     val themeColor = when (selectedPersona) {
@@ -116,8 +120,6 @@ fun HomeScreen(
         )
     )
 
-    // CHARACTER BREATHING ANIMATION
-
     val characterTransition = rememberInfiniteTransition(
         label = "characterBreathing"
     )
@@ -161,16 +163,12 @@ fun HomeScreen(
             contentAlignment = Alignment.Center
         ) {
 
-            // HAMBURGER MENU
-
             Text(
                 text = "☰",
                 color = Color.White,
                 fontSize = 29.sp,
                 modifier = Modifier.align(Alignment.CenterStart)
             )
-
-            // APP LOGO
 
             Image(
                 painter = painterResource(
@@ -183,8 +181,6 @@ fun HomeScreen(
                 contentScale = ContentScale.Fit
             )
 
-            // SETTINGS BUTTON
-
             IconButton(
                 onClick = onSettingsClick,
                 modifier = Modifier.align(Alignment.CenterEnd)
@@ -196,8 +192,6 @@ fun HomeScreen(
                 )
             }
         }
-
-        // HEADER DIVIDER
 
         Box(
             modifier = Modifier
@@ -259,6 +253,7 @@ fun HomeScreen(
                     .weight(0.39f),
                 contentAlignment = Alignment.Center
             ) {
+
                 val characterSize = (maxHeight * 0.92f)
                     .coerceAtMost(235.dp)
 
@@ -308,6 +303,7 @@ fun HomeScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
+
                 Text(
                     text = selectedPersona.name,
                     color = HomeGold,
@@ -319,13 +315,41 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = "I'm listening for my name...",
-                    color = Color.LightGray,
+                    text = voiceStatus,
+                    color = if (isVoiceRunning) themeColor else Color.LightGray,
                     fontSize = 12.sp
                 )
             }
 
-            // FOUR CONTAINERS - 2 x 2
+            // VOICE CONTROL
+
+            Box(
+                modifier = Modifier
+                    .padding(bottom = 8.dp)
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isVoiceRunning) themeColor.copy(alpha = 0.22f)
+                        else HomeCard
+                    )
+                    .border(
+                        width = 1.5.dp,
+                        color = themeColor,
+                        shape = CircleShape
+                    )
+                    .clickable {
+                        onVoiceClick()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isVoiceRunning) "■" else "🎙",
+                    color = themeColor,
+                    fontSize = 23.sp
+                )
+            }
+
+            // FOUR INFORMATION CONTAINERS
 
             Column(
                 modifier = Modifier
@@ -334,16 +358,12 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
 
-                // FIRST ROW
-
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-
-                    // DATE + TIME
 
                     HomeInfoCard(
                         modifier = Modifier.weight(1f),
@@ -353,8 +373,6 @@ fun HomeScreen(
                         secondValue = timeText,
                         themeColor = themeColor
                     )
-
-                    // WEATHER + TEMPERATURE
 
                     HomeInfoCard(
                         modifier = Modifier.weight(1f),
@@ -366,8 +384,6 @@ fun HomeScreen(
                     )
                 }
 
-                // SECOND ROW
-
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -375,18 +391,14 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
 
-                    // AI STATUS + BATTERY
-
                     HomeInfoCard(
                         modifier = Modifier.weight(1f),
                         title = "STATUS",
-                        value = "Standby",
+                        value = if (isVoiceRunning) "Listening" else "Standby",
                         secondTitle = "BATTERY",
                         secondValue = "$batteryLevel%",
                         themeColor = themeColor
                     )
-
-                    // WORLD MAP
 
                     Column(
                         modifier = Modifier
@@ -397,6 +409,7 @@ fun HomeScreen(
                             .padding(9.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+
                         Text(
                             text = "WORLD MAP",
                             color = themeColor,
@@ -407,9 +420,7 @@ fun HomeScreen(
                             textAlign = TextAlign.Center
                         )
 
-                        Spacer(
-                            modifier = Modifier.height(7.dp)
-                        )
+                        Spacer(modifier = Modifier.height(7.dp))
 
                         HolographicWorldMap(
                             modifier = Modifier
@@ -424,11 +435,10 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(5.dp))
         }
 
-        // BOTTOM NAVIGATION
-
         BottomNavigationBar(
             selectedPage = AppPage.HOME,
-            onPageSelected = onNavigate
+            onPageSelected = onNavigate,
+            onVoiceClick = onVoiceClick
         )
     }
 }
@@ -444,6 +454,7 @@ private fun HomeInfoCard(
     secondValue: String,
     themeColor: Color
 ) {
+
     Column(
         modifier = modifier
             .fillMaxHeight()
@@ -456,6 +467,7 @@ private fun HomeInfoCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly
     ) {
+
         Text(
             text = title,
             color = themeColor,
@@ -504,7 +516,9 @@ private fun HomeInfoCard(
 // PHONE BATTERY
 
 private fun readBattery(context: Context): Int {
+
     return try {
+
         val batteryManager = context.getSystemService(
             Context.BATTERY_SERVICE
         ) as BatteryManager
@@ -516,6 +530,7 @@ private fun readBattery(context: Context): Int {
         if (level in 0..100) {
             level
         } else {
+
             val intent = context.registerReceiver(
                 null,
                 IntentFilter(Intent.ACTION_BATTERY_CHANGED)
@@ -537,6 +552,7 @@ private fun readBattery(context: Context): Int {
                 0
             }
         }
+
     } catch (e: Exception) {
         0
     }
@@ -549,6 +565,7 @@ private fun HolographicWorldMap(
     modifier: Modifier = Modifier,
     themeColor: Color
 ) {
+
     val transition = rememberInfiniteTransition(
         label = "worldMapAnimation"
     )
@@ -568,12 +585,14 @@ private fun HolographicWorldMap(
             .clip(RoundedCornerShape(12.dp))
             .background(Color(0xFF0A1728))
     ) {
+
         val w = size.width
         val h = size.height
 
         // MAP GRID
 
         for (i in 1..4) {
+
             val y = h * i / 5f
 
             drawLine(
@@ -585,6 +604,7 @@ private fun HolographicWorldMap(
         }
 
         for (i in 1..7) {
+
             val x = w * i / 8f
 
             drawLine(
@@ -636,8 +656,11 @@ private fun HolographicWorldMap(
         )
 
         continents.forEach { points ->
+
             val path = Path().apply {
+
                 points.forEachIndexed { index, point ->
+
                     val x = point.first * w
                     val y = point.second * h
 
@@ -647,6 +670,7 @@ private fun HolographicWorldMap(
                         lineTo(x, y)
                     }
                 }
+
                 close()
             }
 
@@ -668,6 +692,7 @@ private fun HolographicWorldMap(
         )
 
         points.forEach { point ->
+
             val center = Offset(
                 point.first * w,
                 point.second * h
