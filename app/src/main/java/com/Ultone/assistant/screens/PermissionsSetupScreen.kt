@@ -158,8 +158,6 @@ fun PermissionsSetupScreen(
         refresh++
     }
 
-    // Permission status
-
     val microphone = hasPermission(
         context,
         Manifest.permission.RECORD_AUDIO
@@ -246,8 +244,6 @@ fun PermissionsSetupScreen(
             hasPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE)
     }
 
-    // Refresh state is intentionally read here so returning from Settings
-    // causes the permission checks to be recomputed.
     @Suppress("UNUSED_EXPRESSION")
     refresh
 
@@ -338,8 +334,6 @@ fun PermissionsSetupScreen(
                 requestPermissions(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
-
-        // MEDIA ACCESS OPTIONS
 
         Spacer(Modifier.height(18.dp))
 
@@ -516,10 +510,10 @@ fun PermissionsSetupScreen(
                             )
                         )
                     } else {
-                        openSettings(Settings.ACTION_ASSIST)
+                        openSettings(Settings.ACTION_SETTINGS)
                     }
                 } catch (_: Exception) {
-                    openSettings(Settings.ACTION_ASSIST)
+                    openSettings(Settings.ACTION_SETTINGS)
                 }
             }
         }
@@ -590,8 +584,6 @@ fun PermissionsSetupScreen(
         }
 
         Spacer(Modifier.height(20.dp))
-
-        // CONTINUE IS ALWAYS AVAILABLE
 
         Button(
             onClick = onContinue,
