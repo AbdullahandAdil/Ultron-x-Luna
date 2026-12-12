@@ -229,8 +229,7 @@ class StreamingSpeech(
         val voiceStyle = when (personaOverride) {
 
             Persona.ULTRON ->
-                "Speak as a mature, calm and confident assistant. Use a natural deep-sounding delivery, clear pronunciation and conversational pauses."
-
+                "Speak as a young adult male assistant, around 20 to 25 years old. Use a confident, calm and professional tone with a natural medium-pitched voice. Keep the voice clear, fresh and youthful, with only a light warmth; avoid a very deep, bass-heavy, thick or older-sounding delivery. Use natural pronunciation and conversational pauses."
             Persona.LUNA ->
                 "Speak as a warm, gentle and friendly assistant. Use natural conversational rhythm, clear pronunciation and soft delivery."
         }
