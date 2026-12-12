@@ -40,14 +40,17 @@ class VoiceAssistantController(
 
     private val speechController = SpeechController(
         context = appContext,
+
         onResult = { result ->
             if (isRunning && !isDestroyed) {
                 voiceAssistant.processSpeech(result)
                 restartListening()
             }
         },
+
         onError = { error ->
             if (isRunning && !isDestroyed) {
+
                 onStatus(error)
 
                 if (
@@ -61,7 +64,7 @@ class VoiceAssistantController(
     )
 
     init {
-        voiceAssistant.setActivePersona(persona.name)
+        voiceAssistant.setActivePersona(persona.displayName)
     }
 
     fun start(language: String = "en-US") {
@@ -81,13 +84,18 @@ class VoiceAssistantController(
         currentLanguage = language
 
         if (!isInitialized) {
-            speechController.initialize()
-            isInitialized = true
+
+            isInitialized = speechController.initialize()
+
+            if (!isInitialized) {
+                onStatus("Speech recognition could not start")
+                return
+            }
         }
 
         isRunning = true
 
-        onStatus("Listening for ${persona.name}")
+        onStatus("Listening for ${persona.displayName}")
 
         speechController.startListening(currentLanguage)
     }
@@ -107,7 +115,7 @@ class VoiceAssistantController(
 
     fun stop() {
 
-        if (!isRunning && isDestroyed) return
+        if (isDestroyed) return
 
         isRunning = false
 
@@ -127,6 +135,8 @@ class VoiceAssistantController(
         isDestroyed = true
 
         speechController.destroy()
+
+        isInitialized = false
     }
 
     fun isRunning(): Boolean {
