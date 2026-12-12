@@ -1,4 +1,3 @@
-
 package com.ultone.assistant.screens
 
 import android.content.Context
@@ -459,6 +458,7 @@ fun ChatScreen(
     val galleryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
+
         if (uri != null) {
             try {
                 val mime = context.contentResolver.getType(uri)
@@ -472,7 +472,9 @@ fun ChatScreen(
                 )
 
                 if (mime !in allowed) {
-                    throw Exception("Unsupported image format")
+                    throw Exception(
+                        "Abhi sirf image files supported hain."
+                    )
                 }
 
                 val bytes = context.contentResolver
@@ -480,8 +482,13 @@ fun ChatScreen(
                     ?.use { it.readBytes() }
                     ?: throw Exception("Image read nahi ho saki")
 
-                if (bytes.isEmpty() || bytes.size > 15 * 1024 * 1024) {
-                    throw Exception("Image 15 MB se chhoti honi chahiye")
+                if (
+                    bytes.isEmpty() ||
+                    bytes.size > 15 * 1024 * 1024
+                ) {
+                    throw Exception(
+                        "Image 15 MB se chhoti honi chahiye"
+                    )
                 }
 
                 val bitmap = BitmapFactory.decodeByteArray(
@@ -504,11 +511,44 @@ fun ChatScreen(
         }
     }
 
+    // CHECK MEDIA ACCESS AND OPEN GALLERY
+
+    fun openGallery() {
+
+        val preferences = context.getSharedPreferences(
+            "ultron_media_settings",
+            Context.MODE_PRIVATE
+        )
+
+        val mediaMode = preferences.getString(
+            "media_access_mode",
+            "PICK"
+        ) ?: "PICK"
+
+        if (mediaMode == "DENIED") {
+            Toast.makeText(
+                context,
+                "Media access denied. Permissions Setup se Pick ya Allow All select karein.",
+                Toast.LENGTH_LONG
+            ).show()
+
+            return
+        }
+
+        galleryLauncher.launch(
+            PickVisualMediaRequest(
+                ActivityResultContracts
+                    .PickVisualMedia.ImageOnly
+            )
+        )
+    }
+
     // CAMERA
 
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicturePreview()
     ) { bitmap ->
+
         if (bitmap != null) {
             try {
                 val output = java.io.ByteArrayOutputStream()
@@ -533,7 +573,7 @@ fun ChatScreen(
         }
     }
 
-    // SEND IMAGE USING OLD AI SERVICE
+    // SEND IMAGE USING GEMINI AI SERVICE
 
     fun sendImageMessage() {
         val userText = message.trim()
@@ -830,23 +870,23 @@ fun ChatScreen(
                 ) {
                     DropdownMenuItem(
                         text = {
-                            Text("🖼 Gallery", color = Color.White)
+                            Text(
+                                "🖼 Gallery",
+                                color = Color.White
+                            )
                         },
                         onClick = {
                             attachmentMenuExpanded = false
-
-                            galleryLauncher.launch(
-                                PickVisualMediaRequest(
-                                    ActivityResultContracts
-                                        .PickVisualMedia.ImageOnly
-                                )
-                            )
+                            openGallery()
                         }
                     )
 
                     DropdownMenuItem(
                         text = {
-                            Text("📷 Camera", color = Color.White)
+                            Text(
+                                "📷 Camera",
+                                color = Color.White
+                            )
                         },
                         onClick = {
                             attachmentMenuExpanded = false
