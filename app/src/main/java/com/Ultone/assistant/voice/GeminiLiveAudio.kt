@@ -36,10 +36,13 @@ class GeminiLiveAudio {
 
     companion object {
         private const val LIVE_URL =
-    "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent"
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+
         private const val MODEL = "models/gemini-3.8-live"
+
         private const val INPUT_RATE = 16000
         private const val OUTPUT_RATE = 24000
+
         private const val CHUNK_SIZE = 3200
     }
 
@@ -66,6 +69,8 @@ class GeminiLiveAudio {
 
     private var listener: Listener? = null
 
+    // START CONNECTION
+
     fun start(
         apiKey: String,
         persona: LivePersona,
@@ -86,32 +91,51 @@ class GeminiLiveAudio {
 
         val personality = when (persona) {
             LivePersona.ULTRON ->
-                "You are ULTRON, a confident, calm and professional young adult male assistant. Speak naturally in a clear, medium-pitched youthful male voice. Avoid a very deep or bass-heavy delivery."
+                """
+                You are ULTRON, a professional and helpful male assistant.
+                Speak naturally in a clear, youthful medium-pitched voice.
+                Avoid a very deep or bass-heavy delivery.
+                """
 
             LivePersona.LUNA ->
-                "You are LUNA, a friendly, caring and helpful female assistant. Speak naturally in a soft, warm and clear female voice."
+                """
+                You are LUNA, a friendly and caring female assistant.
+                Speak naturally in a soft, warm and clear voice.
+                """
         }
 
         val setup = JSONObject().apply {
+
             put("model", MODEL)
 
             put("systemInstruction", JSONObject().apply {
-                put("parts", JSONArray().put(
-                    JSONObject().put(
-                        "text",
-                        "$personality Respond in the same language and script used by the user."
+                put(
+                    "parts",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "text",
+                            "$personality Respond in the same language and script as the user. Keep answers natural and conversational."
+                        )
                     )
-                ))
+                )
             })
 
             put("generationConfig", JSONObject().apply {
-                put("responseModalities", JSONArray().put("AUDIO"))
+
+                put(
+                    "responseModalities",
+                    JSONArray().put("AUDIO")
+                )
 
                 put("speechConfig", JSONObject().apply {
                     put("voiceConfig", JSONObject().apply {
-                        put("prebuiltVoiceConfig", JSONObject().apply {
-                            put("voiceName", voiceName)
-                        })
+                        put(
+                            "prebuiltVoiceConfig",
+                            JSONObject().put(
+                                "voiceName",
+                                voiceName
+                            )
+                        )
                     })
                 })
             })
@@ -120,11 +144,10 @@ class GeminiLiveAudio {
             put("outputAudioTranscription", JSONObject())
         }
 
-        
-val request = Request.Builder()
-    .url("$LIVE_URL?key=$apiKey")
-    .build()
-
+        val request = Request.Builder()
+            .url(LIVE_URL)
+            .addHeader("x-goog-api-key", apiKey)
+            .build()
 
         socket = client.newWebSocket(
             request,
@@ -135,7 +158,9 @@ val request = Request.Builder()
                     response: Response
                 ) {
                     webSocket.send(
-                        JSONObject().put("setup", setup).toString()
+                        JSONObject()
+                            .put("setup", setup)
+                            .toString()
                     )
                 }
 
@@ -148,13 +173,14 @@ val request = Request.Builder()
 
                 override fun onFailure(
                     webSocket: WebSocket,
-                    t: Throwable,
+                    error: Throwable,
                     response: Response?
                 ) {
                     isConnected = false
                     stopMicrophone()
+
                     reportError(
-                        t.message ?: "Live connection failed."
+                        error.message ?: "Live connection failed."
                     )
                 }
 
@@ -171,21 +197,33 @@ val request = Request.Builder()
         )
     }
 
+    // HANDLE SERVER RESPONSE
+
     private fun handleMessage(message: String) {
         try {
             val json = JSONObject(message)
 
+            if (json.has("error")) {
+                reportError(
+                    json.optJSONObject("error")
+                        ?.optString("message")
+                        ?: "Gemini Live error."
+                )
+                return
+            }
+
             if (json.has("setupComplete")) {
                 isConnected = true
                 notifyConnected()
-                startMicrophone()
             }
 
-            val serverContent = json.optJSONObject("serverContent")
-                ?: return
+            val serverContent =
+                json.optJSONObject("serverContent")
+                    ?: return
 
             val inputTranscript =
-                serverContent.optJSONObject("inputTranscription")
+                serverContent
+                    .optJSONObject("inputTranscription")
                     ?.optString("text", "")
                     .orEmpty()
 
@@ -196,7 +234,8 @@ val request = Request.Builder()
             }
 
             val outputTranscript =
-                serverContent.optJSONObject("outputTranscription")
+                serverContent
+                    .optJSONObject("outputTranscription")
                     ?.optString("text", "")
                     .orEmpty()
 
@@ -210,19 +249,29 @@ val request = Request.Builder()
                 serverContent.optJSONObject("modelTurn")
                     ?: return
 
-            val parts = modelTurn.optJSONArray("parts")
-                ?: return
+            val parts =
+                modelTurn.optJSONArray("parts")
+                    ?: return
 
             for (i in 0 until parts.length()) {
-                val part = parts.optJSONObject(i) ?: continue
-                val inlineData = part.optJSONObject("inlineData")
+
+                val part = parts.optJSONObject(i)
                     ?: continue
 
-                val mimeType = inlineData.optString("mimeType", "")
+                val inlineData =
+                    part.optJSONObject("inlineData")
+                        ?: continue
 
-                if (!mimeType.startsWith("audio/pcm")) continue
+                val mimeType =
+                    inlineData.optString("mimeType", "")
 
-                val encoded = inlineData.optString("data", "")
+                if (!mimeType.startsWith("audio/pcm")) {
+                    continue
+                }
+
+                val encoded =
+                    inlineData.optString("data", "")
+
                 if (encoded.isBlank()) continue
 
                 val audioBytes = Base64.decode(
@@ -233,13 +282,62 @@ val request = Request.Builder()
                 playAudio(audioBytes)
             }
 
-        } catch (e: Exception) {
-            reportError("Audio response error: ${e.message}")
+        } catch (error: Exception) {
+            reportError(
+                "Response error: ${error.message}"
+            )
         }
     }
 
-    private fun startMicrophone() {
-        if (!isConnected || isRecording) return
+    // SEND TYPED MESSAGE
+
+    fun sendText(text: String) {
+
+        if (!isConnected || text.isBlank()) {
+            reportError("Live connection is not ready.")
+            return
+        }
+
+        val message = JSONObject().apply {
+
+            put("clientContent", JSONObject().apply {
+
+                put(
+                    "turns",
+                    JSONArray().put(
+                        JSONObject().apply {
+                            put("role", "user")
+
+                            put(
+                                "parts",
+                                JSONArray().put(
+                                    JSONObject().put(
+                                        "text",
+                                        text
+                                    )
+                                )
+                            )
+                        }
+                    )
+                )
+
+                put("turnComplete", true)
+            })
+        }
+
+        socket?.send(message.toString())
+    }
+
+    // START MICROPHONE
+
+    fun startListening() {
+
+        if (!isConnected) {
+            reportError("Connect to Gemini first.")
+            return
+        }
+
+        if (isRecording) return
 
         try {
             val minBuffer = AudioRecord.getMinBufferSize(
@@ -249,7 +347,7 @@ val request = Request.Builder()
             )
 
             if (minBuffer <= 0) {
-                reportError("Microphone audio format unavailable.")
+                reportError("Microphone format unavailable.")
                 return
             }
 
@@ -261,7 +359,10 @@ val request = Request.Builder()
                 maxOf(minBuffer * 2, CHUNK_SIZE * 2)
             )
 
-            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+            if (
+                recorder.state !=
+                AudioRecord.STATE_INITIALIZED
+            ) {
                 recorder.release()
                 reportError("Microphone could not start.")
                 return
@@ -269,13 +370,16 @@ val request = Request.Builder()
 
             audioRecord = recorder
             recorder.startRecording()
+
             isRecording = true
 
             thread(name = "GeminiLiveMic") {
+
                 val buffer = ByteArray(CHUNK_SIZE)
 
                 try {
                     while (isRecording && isConnected) {
+
                         val count = recorder.read(
                             buffer,
                             0,
@@ -283,54 +387,88 @@ val request = Request.Builder()
                         )
 
                         if (count > 0 && isConnected) {
-                            val encoded = Base64.encodeToString(
-                                buffer.copyOf(count),
-                                Base64.NO_WRAP
+
+                            val encoded =
+                                Base64.encodeToString(
+                                    buffer.copyOf(count),
+                                    Base64.NO_WRAP
+                                )
+
+                            val audioMessage =
+                                JSONObject().apply {
+
+                                    put(
+                                        "realtimeInput",
+                                        JSONObject().apply {
+
+                                            put(
+                                                "audio",
+                                                JSONObject().apply {
+
+                                                    put(
+                                                        "mimeType",
+                                                        "audio/pcm;rate=16000"
+                                                    )
+
+                                                    put(
+                                                        "data",
+                                                        encoded
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    )
+                                }
+
+                            socket?.send(
+                                audioMessage.toString()
                             )
-
-                            val audioMessage = JSONObject().apply {
-                                put("realtimeInput", JSONObject().apply {
-                                    put("audio", JSONObject().apply {
-                                        put(
-                                            "mimeType",
-                                            "audio/pcm;rate=16000"
-                                        )
-                                        put("data", encoded)
-                                    })
-                                })
-                            }
-
-                            socket?.send(audioMessage.toString())
                         }
                     }
-                } catch (e: Exception) {
+
+                } catch (error: Exception) {
+
                     if (isRecording) {
                         reportError(
-                            "Microphone error: ${e.message}"
+                            "Microphone error: ${error.message}"
                         )
                     }
                 }
             }
 
-        } catch (e: SecurityException) {
-            reportError("Microphone permission is required.")
-        } catch (e: Exception) {
-            reportError("Could not start microphone: ${e.message}")
+        } catch (error: SecurityException) {
+            reportError("Microphone permission required.")
+
+        } catch (error: Exception) {
+            reportError(
+                "Microphone error: ${error.message}"
+            )
         }
     }
 
+    // PLAY GEMINI AUDIO
+
     private fun playAudio(bytes: ByteArray) {
+
         try {
             var track = audioTrack
 
             if (track == null) {
-                val minBuffer = AudioTrack.getMinBufferSize(
-                    OUTPUT_RATE,
-                    AudioFormat.CHANNEL_OUT_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT
-                )
+
+                val minBuffer =
+                    AudioTrack.getMinBufferSize(
+                        OUTPUT_RATE,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                    )
+
+                if (minBuffer <= 0) {
+                    reportError("Audio output unavailable.")
+                    return
+                }
 
                 track = AudioTrack.Builder()
+
                     .setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(
@@ -341,6 +479,7 @@ val request = Request.Builder()
                             )
                             .build()
                     )
+
                     .setAudioFormat(
                         AudioFormat.Builder()
                             .setEncoding(
@@ -352,12 +491,15 @@ val request = Request.Builder()
                             )
                             .build()
                     )
+
                     .setBufferSizeInBytes(
                         maxOf(minBuffer * 2, 8192)
                     )
+
                     .setTransferMode(
                         AudioTrack.MODE_STREAM
                     )
+
                     .build()
 
                 audioTrack = track
@@ -371,30 +513,46 @@ val request = Request.Builder()
                 AudioTrack.WRITE_BLOCKING
             )
 
-        } catch (e: Exception) {
-            reportError("Audio playback error: ${e.message}")
+        } catch (error: Exception) {
+            reportError(
+                "Audio playback error: ${error.message}"
+            )
         }
     }
 
-    fun sendText(text: String) {
-        if (!isConnected || text.isBlank()) return
+    // STOP MICROPHONE
 
-        val message = JSONObject().apply {
-            put("realtimeInput", JSONObject().apply {
-                put("text", text)
-            })
+    fun stopListening() {
+        stopMicrophone()
+    }
+
+    private fun stopMicrophone() {
+
+        isRecording = false
+
+        try {
+            audioRecord?.stop()
+            audioRecord?.release()
+        } catch (_: Exception) {
         }
 
-        socket?.send(message.toString())
+        audioRecord = null
     }
+
+    // STOP COMPLETE SESSION
 
     fun stop() {
+
         isRecording = false
         isConnected = false
 
         stopMicrophone()
 
-        socket?.close(1000, "User stopped")
+        socket?.close(
+            1000,
+            "User stopped"
+        )
+
         socket = null
 
         try {
@@ -406,17 +564,7 @@ val request = Request.Builder()
         audioTrack = null
     }
 
-    private fun stopMicrophone() {
-        isRecording = false
-
-        try {
-            audioRecord?.stop()
-            audioRecord?.release()
-        } catch (_: Exception) {
-        }
-
-        audioRecord = null
-    }
+    // CALLBACKS
 
     private fun notifyConnected() {
         mainHandler.post {
