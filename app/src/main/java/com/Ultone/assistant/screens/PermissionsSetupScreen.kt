@@ -20,10 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -41,35 +38,31 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ultone.assistant.theme.AppColors
 
-private fun hasPermission(
-    context: Context,
-    permission: String
-): Boolean {
+private const val MEDIA_PREFS = "ultron_media_settings"
+private const val MEDIA_MODE = "media_access_mode"
+
+private fun hasPermission(context: Context, permission: String): Boolean {
     return ContextCompat.checkSelfPermission(
         context,
         permission
     ) == PackageManager.PERMISSION_GRANTED
 }
 
-private fun isAccessibilityEnabled(
-    context: Context
-): Boolean {
+private fun isAccessibilityEnabled(context: Context): Boolean {
     val expected =
         "${context.packageName}/com.ultone.assistant.permissions.UltronAccessibilityService"
 
-    val enabledServices = Settings.Secure.getString(
+    val enabled = Settings.Secure.getString(
         context.contentResolver,
         Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
     ) ?: return false
 
-    return enabledServices.split(":").any {
+    return enabled.split(":").any {
         it.equals(expected, ignoreCase = true)
     }
 }
 
-private fun isNotificationAccessEnabled(
-    context: Context
-): Boolean {
+private fun isNotificationAccessEnabled(context: Context): Boolean {
     return NotificationManagerCompat
         .getEnabledListenerPackages(context)
         .contains(context.packageName)
@@ -81,63 +74,30 @@ fun PermissionsSetupScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-
     val gold = Color(0xFFD9AE50)
 
-    var refresh by remember {
-        mutableIntStateOf(0)
+    var refresh by remember { mutableIntStateOf(0) }
+
+    var mediaMode by rememberSaveable {
+        mutableStateOf(
+            context.getSharedPreferences(
+                MEDIA_PREFS,
+                Context.MODE_PRIVATE
+            ).getString(MEDIA_MODE, "UNSET") ?: "UNSET"
+        )
     }
 
-    var gallerySelected by rememberSaveable {
-        mutableStateOf(false)
+    val runtimeLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        refresh++
     }
 
-    var backgroundActivityConfirmed by rememberSaveable {
-        mutableStateOf(false)
+    val settingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        refresh++
     }
-
-    // RUNTIME PERMISSION LAUNCHER
-
-    val runtimeLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.RequestMultiplePermissions()
-        ) {
-            refresh++
-        }
-
-    // SETTINGS LAUNCHER
-
-    val settingsLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.StartActivityForResult()
-        ) {
-            refresh++
-        }
-
-    // GALLERY FILE PICKER
-
-    val galleryLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.OpenDocument()
-        ) { uri ->
-            if (uri != null) {
-                try {
-                    context.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                    gallerySelected = true
-                } catch (_: SecurityException) {
-                    gallerySelected = false
-                } catch (_: Exception) {
-                    gallerySelected = false
-                }
-            }
-
-            refresh++
-        }
-
-    // REFRESH WHEN APP RETURNS FROM SETTINGS
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -153,8 +113,6 @@ fun PermissionsSetupScreen(
         }
     }
 
-    // REQUEST HELPER
-
     fun requestPermissions(vararg permissions: String) {
         val missing = permissions.filter {
             !hasPermission(context, it)
@@ -162,270 +120,157 @@ fun PermissionsSetupScreen(
 
         if (missing.isNotEmpty()) {
             runtimeLauncher.launch(missing.toTypedArray())
+        } else {
+            refresh++
         }
     }
-
-    // SETTINGS HELPER
 
     fun openSettings(action: String) {
         val intent = Intent(action)
 
         if (
             action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS ||
-            action == Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS ||
             action == Settings.ACTION_MANAGE_OVERLAY_PERMISSION ||
-            action == Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM
+            action == Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM ||
+            action == Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
         ) {
-            intent.data = Uri.parse(
-                "package:${context.packageName}"
-            )
+            intent.data = Uri.parse("package:${context.packageName}")
         }
 
         try {
             settingsLauncher.launch(intent)
         } catch (_: Exception) {
-            try {
-                settingsLauncher.launch(
-                    Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:${context.packageName}")
-                    )
+            settingsLauncher.launch(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${context.packageName}")
                 )
-            } catch (_: Exception) {
-                // Settings screen unavailable.
-            }
+            )
         }
     }
 
-    // 1. MICROPHONE
+    fun saveMediaMode(mode: String) {
+        mediaMode = mode
+        context.getSharedPreferences(
+            MEDIA_PREFS,
+            Context.MODE_PRIVATE
+        ).edit().putString(MEDIA_MODE, mode).apply()
+        refresh++
+    }
 
-    val microphoneGranted = hasPermission(
+    // Permission status
+
+    val microphone = hasPermission(
         context,
         Manifest.permission.RECORD_AUDIO
     )
 
-    // 2. CAMERA
-
-    val cameraGranted = hasPermission(
+    val camera = hasPermission(
         context,
         Manifest.permission.CAMERA
     )
 
-    // 3. NOTIFICATIONS
+    val notifications = Build.VERSION.SDK_INT < 33 ||
+        hasPermission(context, Manifest.permission.POST_NOTIFICATIONS)
 
-    val notificationsGranted =
-        Build.VERSION.SDK_INT < 33 ||
-            hasPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            )
+    val location = hasPermission(
+        context,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+    ) || hasPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    )
 
-    // 4. LOCATION
-
-    val locationGranted =
-        hasPermission(
-            context,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        ) &&
-        hasPermission(
-            context,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        )
-
-    // 5. CONTACTS
-
-    val contactsGranted = hasPermission(
+    val contacts = hasPermission(
         context,
         Manifest.permission.READ_CONTACTS
     )
 
-    // 6. PHONE CALLS
-
-    val phoneGranted =
-        hasPermission(
-            context,
-            Manifest.permission.CALL_PHONE
-        ) &&
-        (
-            Build.VERSION.SDK_INT < 26 ||
-                hasPermission(
-                    context,
-                    Manifest.permission.ANSWER_PHONE_CALLS
-                )
-        )
-
-    // 7. SMS
-
-    val smsGranted =
-        hasPermission(
-            context,
-            Manifest.permission.READ_SMS
-        ) &&
-        hasPermission(
-            context,
-            Manifest.permission.SEND_SMS
-        )
-
-    // 8. BLUETOOTH
-
-    val bluetoothGranted =
-        Build.VERSION.SDK_INT < 31 ||
-            hasPermission(
-                context,
-                Manifest.permission.BLUETOOTH_CONNECT
-            )
-
-    // 9. CALENDAR
-
-    val calendarGranted =
-        hasPermission(
-            context,
-            Manifest.permission.READ_CALENDAR
-        ) &&
-        hasPermission(
-            context,
-            Manifest.permission.WRITE_CALENDAR
-        )
-
-    // 10. BACKGROUND ACTIVITY
-    // Android has no universal permission for this.
-    // User confirmation is manual, not system verified.
-
-    // 11. EXACT ALARMS
-
-    val exactAlarmGranted =
-        if (Build.VERSION.SDK_INT >= 31) {
-            val alarmManager =
-                context.getSystemService(
-                    Context.ALARM_SERVICE
-                ) as AlarmManager
-
-            alarmManager.canScheduleExactAlarms()
-        } else {
-            true
-        }
-
-    // 12. GALLERY & FILES
-    // System picker grants access to the selected file only.
-
-    // 13. ACCESSIBILITY
-
-    val accessibilityGranted =
-        isAccessibilityEnabled(context)
-
-    // 14. DEFAULT ASSISTANT
-
-    val assistantGranted =
-        if (Build.VERSION.SDK_INT >= 29) {
-            val roleManager =
-                context.getSystemService(
-                    Context.ROLE_SERVICE
-                ) as RoleManager
-
-            roleManager.isRoleAvailable(
-                RoleManager.ROLE_ASSISTANT
-            ) &&
-            roleManager.isRoleHeld(
-                RoleManager.ROLE_ASSISTANT
-            )
-        } else {
-            false
-        }
-
-    val assistantComplete =
-        Build.VERSION.SDK_INT < 29 || assistantGranted
-
-    // 15. NOTIFICATION ACCESS
-
-    val notificationAccessGranted =
-        isNotificationAccessEnabled(context)
-
-    // 16. BATTERY OPTIMIZATION
-
-    val batteryGranted =
-        if (Build.VERSION.SDK_INT >= 23) {
-            val powerManager =
-                context.getSystemService(
-                    Context.POWER_SERVICE
-                ) as PowerManager
-
-            powerManager.isIgnoringBatteryOptimizations(
-                context.packageName
-            )
-        } else {
-            true
-        }
-
-    // 17. DISPLAY OVER OTHER APPS
-
-    val overlayGranted =
-        Build.VERSION.SDK_INT < 23 ||
-            Settings.canDrawOverlays(context)
-
-    // COMPLETION LIST
-
-    val completionList = listOf(
-        microphoneGranted,
-        cameraGranted,
-        notificationsGranted,
-        locationGranted,
-        contactsGranted,
-        phoneGranted,
-        smsGranted,
-        bluetoothGranted,
-        calendarGranted,
-        backgroundActivityConfirmed,
-        exactAlarmGranted,
-        gallerySelected,
-        accessibilityGranted,
-        assistantComplete,
-        notificationAccessGranted,
-        batteryGranted,
-        overlayGranted
+    val phone = hasPermission(
+        context,
+        Manifest.permission.CALL_PHONE
     )
 
-    val completed = completionList.count { it }
-    val allComplete = completed == 17
+    val sms = hasPermission(
+        context,
+        Manifest.permission.READ_SMS
+    ) && hasPermission(
+        context,
+        Manifest.permission.SEND_SMS
+    )
 
-    // MAIN UI
+    val bluetooth = Build.VERSION.SDK_INT < 31 ||
+        hasPermission(context, Manifest.permission.BLUETOOTH_CONNECT)
+
+    val calendar = hasPermission(
+        context,
+        Manifest.permission.READ_CALENDAR
+    ) && hasPermission(
+        context,
+        Manifest.permission.WRITE_CALENDAR
+    )
+
+    val exactAlarm = Build.VERSION.SDK_INT < 31 ||
+        (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
+            .canScheduleExactAlarms()
+
+    val accessibility = isAccessibilityEnabled(context)
+
+    val assistant = if (Build.VERSION.SDK_INT >= 29) {
+        val manager = context.getSystemService(
+            Context.ROLE_SERVICE
+        ) as RoleManager
+
+        manager.isRoleAvailable(RoleManager.ROLE_ASSISTANT) &&
+            manager.isRoleHeld(RoleManager.ROLE_ASSISTANT)
+    } else {
+        false
+    }
+
+    val notificationAccess = isNotificationAccessEnabled(context)
+
+    val battery = Build.VERSION.SDK_INT < 23 ||
+        (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .isIgnoringBatteryOptimizations(context.packageName)
+
+    val overlay = Build.VERSION.SDK_INT < 23 ||
+        Settings.canDrawOverlays(context)
+
+    val mediaGranted = when {
+        mediaMode == "DENIED" -> true
+        mediaMode == "PICK" -> true
+        Build.VERSION.SDK_INT >= 33 ->
+            hasPermission(context, "android.permission.READ_MEDIA_IMAGES") &&
+                hasPermission(context, "android.permission.READ_MEDIA_VIDEO")
+        else ->
+            hasPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+
+    // Refresh state is intentionally read here so returning from Settings
+    // causes the permission checks to be recomputed.
+    @Suppress("UNUSED_EXPRESSION")
+    refresh
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(AppColors.Background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp)
-            .padding(
-                top = 35.dp,
-                bottom = 28.dp
-            ),
+            .padding(horizontal = 20.dp)
+            .padding(top = 30.dp, bottom = 25.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-
-        // BRAND LOGO
-
         Box(
             modifier = Modifier
                 .size(62.dp)
-                .background(
-                    Color(0xFF1D2432),
-                    CircleShape
-                )
-                .border(
-                    1.dp,
-                    gold.copy(alpha = 0.55f),
-                    CircleShape
-                ),
+                .background(Color(0xFF1D2432), CircleShape)
+                .border(1.dp, gold.copy(alpha = 0.6f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                "♛",
-                color = gold,
-                fontSize = 34.sp
-            )
+            Text("♛", color = gold, fontSize = 34.sp)
         }
 
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(20.dp))
 
         Text(
             "LET'S GET STARTED",
@@ -440,62 +285,26 @@ fun PermissionsSetupScreen(
         Text(
             "Permissions Setup",
             color = AppColors.TextPrimary,
-            fontSize = 27.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
-        )
-
-        Spacer(Modifier.height(12.dp))
-
-        Text(
-            "Ultron x Luna ke features activate karne ke liye neeche diye gaye access enable karein.",
-            color = AppColors.TextSecondary,
-            fontSize = 14.sp,
-            lineHeight = 22.sp,
-            textAlign = TextAlign.Center
-        )
-
-        Spacer(Modifier.height(20.dp))
-
-        // PROGRESS
-
-        Text(
-            "$completed / 17 Completed",
-            color = gold,
-            fontSize = 17.sp,
+            fontSize = 26.sp,
             fontWeight = FontWeight.Bold
         )
 
         Spacer(Modifier.height(10.dp))
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(7.dp)
-                .background(
-                    Color(0xFF263246),
-                    RoundedCornerShape(10.dp)
-                )
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(
-                        completed / 17f
-                    )
-                    .fillMaxHeight()
-                    .background(
-                        gold,
-                        RoundedCornerShape(10.dp)
-                    )
-            )
-        }
+        Text(
+            "Aap apni marzi se permissions allow ya deny kar sakte hain. Baad mein bhi enable kar sakte hain.",
+            color = AppColors.TextSecondary,
+            fontSize = 13.sp,
+            lineHeight = 21.sp,
+            textAlign = TextAlign.Center
+        )
 
         Spacer(Modifier.height(22.dp))
 
         Text(
-            "REQUIRED PERMISSIONS & ACCESS",
+            "BASIC PERMISSIONS",
             color = gold,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             letterSpacing = 2.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.fillMaxWidth()
@@ -503,59 +312,122 @@ fun PermissionsSetupScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        // 1 MICROPHONE
-
         PermissionCard(
-            "🎙",
-            "Microphone",
+            "🎙", "Microphone",
             "Voice commands aur live conversation ke liye.",
-            microphoneGranted,
-            "Allow Microphone"
+            microphone, "Allow Microphone"
         ) {
-            requestPermissions(
-                Manifest.permission.RECORD_AUDIO
-            )
+            requestPermissions(Manifest.permission.RECORD_AUDIO)
         }
 
-        // 2 CAMERA
-
         PermissionCard(
-            "📷",
-            "Camera",
+            "📷", "Camera",
             "Camera se photos aur visual input ke liye.",
-            cameraGranted,
-            "Allow Camera"
+            camera, "Allow Camera"
         ) {
-            requestPermissions(
-                Manifest.permission.CAMERA
-            )
+            requestPermissions(Manifest.permission.CAMERA)
         }
 
-        // 3 NOTIFICATIONS
-
         PermissionCard(
-            "🔔",
-            "Notifications",
+            "🔔", "Notifications",
             "Assistant alerts aur reminders ke liye.",
-            notificationsGranted,
-            "Allow Notifications",
+            notifications, "Allow Notifications",
             Build.VERSION.SDK_INT < 33
         ) {
             if (Build.VERSION.SDK_INT >= 33) {
-                requestPermissions(
-                    Manifest.permission.POST_NOTIFICATIONS
-                )
+                requestPermissions(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
 
-        // 4 LOCATION
+        // MEDIA ACCESS OPTIONS
+
+        Spacer(Modifier.height(18.dp))
+
+        Text(
+            "PHOTO & VIDEO ACCESS",
+            color = gold,
+            fontSize = 12.sp,
+            letterSpacing = 2.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        Text(
+            "Aap decide karein Ultron x Luna ko gallery ka kitna access dena hai.",
+            color = AppColors.TextSecondary,
+            fontSize = 12.sp,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        MediaOption(
+            "Allow All",
+            "Photos aur videos ki full library access.",
+            mediaMode == "ALL"
+        ) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                requestPermissions(
+                    "android.permission.READ_MEDIA_IMAGES",
+                    "android.permission.READ_MEDIA_VIDEO"
+                )
+            } else {
+                requestPermissions(
+                    Manifest.permission.READ_EXTERNAL_STORAGE
+                )
+            }
+            saveMediaMode("ALL")
+        }
+
+        MediaOption(
+            "Pick",
+            "Sirf wahi photos/videos select karein jo aap share karna chahte hain.",
+            mediaMode == "PICK"
+        ) {
+            saveMediaMode("PICK")
+        }
+
+        MediaOption(
+            "Deny",
+            "Gallery access nahi dena.",
+            mediaMode == "DENIED"
+        ) {
+            saveMediaMode("DENIED")
+        }
+
+        Text(
+            when (mediaMode) {
+                "ALL" -> if (mediaGranted) "Full media access selected" else "Media permission pending"
+                "PICK" -> "Selected media only mode"
+                "DENIED" -> "Media access denied by choice"
+                else -> "Abhi koi option select nahi kiya"
+            },
+            color = AppColors.TextSecondary,
+            fontSize = 11.sp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+        )
+
+        Spacer(Modifier.height(18.dp))
+
+        Text(
+            "OPTIONAL PHONE FEATURES",
+            color = gold,
+            fontSize = 12.sp,
+            letterSpacing = 2.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(12.dp))
 
         PermissionCard(
-            "📍",
-            "Location",
-            "Location-based tasks ke liye precise location allow karein.",
-            locationGranted,
-            "Allow Location"
+            "📍", "Location",
+            "Location-based tasks ke liye.",
+            location, "Allow Location"
         ) {
             requestPermissions(
                 Manifest.permission.ACCESS_COARSE_LOCATION,
@@ -563,49 +435,26 @@ fun PermissionsSetupScreen(
             )
         }
 
-        // 5 CONTACTS
-
         PermissionCard(
-            "👥",
-            "Contacts",
-            "Phone contacts search karne ke liye.",
-            contactsGranted,
-            "Allow Contacts"
+            "👥", "Contacts",
+            "Contacts search karne ke liye.",
+            contacts, "Allow Contacts"
         ) {
-            requestPermissions(
-                Manifest.permission.READ_CONTACTS
-            )
+            requestPermissions(Manifest.permission.READ_CONTACTS)
         }
 
-        // 6 PHONE
-
         PermissionCard(
-            "📞",
-            "Phone Calls",
+            "📞", "Phone Calls",
             "Supported phone call actions ke liye.",
-            phoneGranted,
-            "Allow Phone"
+            phone, "Allow Phone"
         ) {
-            if (Build.VERSION.SDK_INT >= 26) {
-                requestPermissions(
-                    Manifest.permission.CALL_PHONE,
-                    Manifest.permission.ANSWER_PHONE_CALLS
-                )
-            } else {
-                requestPermissions(
-                    Manifest.permission.CALL_PHONE
-                )
-            }
+            requestPermissions(Manifest.permission.CALL_PHONE)
         }
 
-        // 7 SMS
-
         PermissionCard(
-            "💬",
-            "SMS",
+            "💬", "SMS",
             "SMS read aur send karne ke liye.",
-            smsGranted,
-            "Allow SMS"
+            sms, "Allow SMS"
         ) {
             requestPermissions(
                 Manifest.permission.READ_SMS,
@@ -613,31 +462,21 @@ fun PermissionsSetupScreen(
             )
         }
 
-        // 8 BLUETOOTH
-
         PermissionCard(
-            "🎧",
-            "Bluetooth",
-            "Bluetooth accessories se connect hone ke liye.",
-            bluetoothGranted,
-            "Allow Bluetooth",
+            "🎧", "Bluetooth",
+            "Bluetooth devices se connect hone ke liye.",
+            bluetooth, "Allow Bluetooth",
             Build.VERSION.SDK_INT < 31
         ) {
             if (Build.VERSION.SDK_INT >= 31) {
-                requestPermissions(
-                    Manifest.permission.BLUETOOTH_CONNECT
-                )
+                requestPermissions(Manifest.permission.BLUETOOTH_CONNECT)
             }
         }
 
-        // 9 CALENDAR
-
         PermissionCard(
-            "📅",
-            "Calendar",
+            "📅", "Calendar",
             "Calendar events read aur manage karne ke liye.",
-            calendarGranted,
-            "Allow Calendar"
+            calendar, "Allow Calendar"
         ) {
             requestPermissions(
                 Manifest.permission.READ_CALENDAR,
@@ -645,178 +484,96 @@ fun PermissionsSetupScreen(
             )
         }
 
-        // 10 BACKGROUND ACTIVITY
+        Spacer(Modifier.height(18.dp))
+
+        Text(
+            "ADVANCED ASSISTANT ACCESS",
+            color = gold,
+            fontSize = 12.sp,
+            letterSpacing = 2.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(12.dp))
 
         PermissionCard(
-            "⚡",
-            "Background Activity",
-            "Realme settings mein background activity allow karein. Iska status manually confirm hoga.",
-            backgroundActivityConfirmed,
-            "Open App Settings",
-            false,
-            "Confirmed ✓"
-        ) {
-            openSettings(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS
-            )
-        }
-
-        Button(
-            onClick = {
-                backgroundActivityConfirmed = true
-                refresh++
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 10.dp)
-                .height(43.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF173B50)
-            )
-        ) {
-            Text(
-                if (backgroundActivityConfirmed) {
-                    "Background Activity Confirmed ✓"
-                } else {
-                    "I Enabled Background Activity"
-                },
-                color = AppColors.UltronPrimary,
-                fontSize = 12.sp
-            )
-        }
-
-        // 11 EXACT ALARMS
-
-        PermissionCard(
-            "⏰",
-            "Exact Alarms",
-            "Exact time par scheduled alarms aur reminders ke liye.",
-            exactAlarmGranted,
-            "Open Alarm Settings",
-            Build.VERSION.SDK_INT < 31
-        ) {
-            if (Build.VERSION.SDK_INT >= 31) {
-                openSettings(
-                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM
-                )
-            }
-        }
-
-        // 12 GALLERY & FILES
-
-        PermissionCard(
-            "🖼️",
-            "Gallery & Files",
-            "System picker se ek file select karke access confirm karein.",
-            gallerySelected,
-            "Choose File",
-            false,
-            "File Selected ✓"
-        ) {
-            galleryLauncher.launch(
-                arrayOf("*/*")
-            )
-        }
-
-        // 13 ACCESSIBILITY
-
-        PermissionCard(
-            "♿",
-            "Accessibility Service",
-            "Accessibility settings mein Ultron x Luna service manually enable karein.",
-            accessibilityGranted,
-            "Open Accessibility Settings"
-        ) {
-            openSettings(
-                Settings.ACTION_ACCESSIBILITY_SETTINGS
-            )
-        }
-
-        // 14 DEFAULT ASSISTANT
-
-        PermissionCard(
-            "🤖",
-            "Default Assistant",
-            "Ultron x Luna ko phone ka default digital assistant set karein.",
-            assistantGranted,
-            "Set Default Assistant",
+            "🤖", "Default Assistant",
+            "Ultron x Luna ko phone ka default assistant banane ke liye.",
+            assistant, "Set Default Assistant",
             Build.VERSION.SDK_INT < 29
         ) {
             if (Build.VERSION.SDK_INT >= 29) {
-                val roleManager =
-                    context.getSystemService(
+                try {
+                    val manager = context.getSystemService(
                         Context.ROLE_SERVICE
                     ) as RoleManager
 
-                if (
-                    roleManager.isRoleAvailable(
-                        RoleManager.ROLE_ASSISTANT
-                    )
-                ) {
-                    try {
+                    if (manager.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
                         settingsLauncher.launch(
-                            roleManager.createRequestRoleIntent(
+                            manager.createRequestRoleIntent(
                                 RoleManager.ROLE_ASSISTANT
                             )
                         )
-                    } catch (_: Exception) {
-                        refresh++
+                    } else {
+                        openSettings(Settings.ACTION_ASSIST)
                     }
+                } catch (_: Exception) {
+                    openSettings(Settings.ACTION_ASSIST)
                 }
             }
         }
 
-        // 15 NOTIFICATION ACCESS
-
         PermissionCard(
-            "📩",
-            "Notification Access",
-            "Notification listener access manually enable karein.",
-            notificationAccessGranted,
-            "Open Notification Settings"
+            "♿", "Accessibility Service",
+            "Phone automation aur supported accessibility actions ke liye.",
+            accessibility, "Open Accessibility Settings"
         ) {
-            openSettings(
-                Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
-            )
+            openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS)
         }
 
-        // 16 BATTERY OPTIMIZATION
+        PermissionCard(
+            "📩", "Notification Access",
+            "Notifications ko read karne ke liye.",
+            notificationAccess, "Open Notification Settings"
+        ) {
+            openSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        }
 
         PermissionCard(
-            "🔋",
-            "Battery Optimization Exemption",
-            "Battery optimization se Ultron x Luna ko exempt karein.",
-            batteryGranted,
-            "Request Battery Exemption",
+            "🪟", "Display Over Other Apps",
+            "Floating assistant interface ke liye.",
+            overlay, "Allow Overlay",
             Build.VERSION.SDK_INT < 23
         ) {
             if (Build.VERSION.SDK_INT >= 23) {
-                openSettings(
-                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
-                )
+                openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
             }
         }
 
-        // 17 DISPLAY OVER OTHER APPS
-
         PermissionCard(
-            "🪟",
-            "Display Over Other Apps",
-            "Floating assistant interface ke liye overlay access allow karein.",
-            overlayGranted,
-            "Allow Overlay",
+            "🔋", "Battery Optimization",
+            "Background mein assistant ko reliable rakhne ke liye.",
+            battery, "Battery Settings",
             Build.VERSION.SDK_INT < 23
         ) {
             if (Build.VERSION.SDK_INT >= 23) {
-                openSettings(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION
-                )
+                openSettings(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+            }
+        }
+
+        PermissionCard(
+            "⏰", "Exact Alarms",
+            "Exact time par reminders aur alarms ke liye.",
+            exactAlarm, "Alarm Settings",
+            Build.VERSION.SDK_INT < 31
+        ) {
+            if (Build.VERSION.SDK_INT >= 31) {
+                openSettings(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
             }
         }
 
         Spacer(Modifier.height(18.dp))
-
-        // PRIVACY NOTE
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -824,7 +581,7 @@ fun PermissionsSetupScreen(
             color = Color(0xFF172235)
         ) {
             Text(
-                "🔒  Aapki privacy aapke control mein hai. Sensitive access sirf requested features ke liye use hoga.",
+                "🔒 Aapki privacy aapke control mein hai. Optional permission deny karne par sirf usse related feature unavailable rahega.",
                 modifier = Modifier.padding(15.dp),
                 color = AppColors.TextSecondary,
                 fontSize = 12.sp,
@@ -834,34 +591,34 @@ fun PermissionsSetupScreen(
 
         Spacer(Modifier.height(20.dp))
 
-        // CONTINUE ONLY WHEN ALL 17 COMPLETE
+        // CONTINUE IS ALWAYS AVAILABLE
 
-        if (allComplete) {
-            Button(
-                onClick = onContinue,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
-                shape = RoundedCornerShape(15.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = gold
-                )
-            ) {
-                Text(
-                    "Continue  →",
-                    color = Color(0xFF10131B),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        } else {
+        Button(
+            onClick = onContinue,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp),
+            shape = RoundedCornerShape(15.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = gold
+            )
+        ) {
             Text(
-                "Continue ke liye sabhi 17 items complete karein.",
-                color = AppColors.TextMuted,
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center
+                "Continue  →",
+                color = Color(0xFF10131B),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
             )
         }
+
+        Spacer(Modifier.height(12.dp))
+
+        Text(
+            "Aap baad mein Settings se permissions enable kar sakte hain.",
+            color = AppColors.TextMuted,
+            fontSize = 11.sp,
+            textAlign = TextAlign.Center
+        )
 
         Spacer(Modifier.height(18.dp))
 
@@ -874,7 +631,53 @@ fun PermissionsSetupScreen(
     }
 }
 
-// REUSABLE PERMISSION CARD
+@Composable
+private fun MediaOption(
+    title: String,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        shape = RoundedCornerShape(13.dp),
+        color = if (selected) Color(0xFF20364A) else AppColors.CardBackground,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (selected) Color(0xFFD9AE50) else AppColors.Border
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RadioButton(
+                selected = selected,
+                onClick = onClick
+            )
+
+            Spacer(Modifier.width(8.dp))
+
+            Column {
+                Text(
+                    title,
+                    color = AppColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    description,
+                    color = AppColors.TextSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 17.sp
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun PermissionCard(
@@ -884,14 +687,13 @@ private fun PermissionCard(
     isGranted: Boolean,
     buttonText: String,
     notRequired: Boolean = false,
-    grantedText: String = "Granted ✓",
     onClick: () -> Unit
 ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 10.dp),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(15.dp),
         color = AppColors.CardBackground,
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
@@ -899,35 +701,28 @@ private fun PermissionCard(
         )
     ) {
         Column(
-            modifier = Modifier.padding(15.dp)
+            modifier = Modifier.padding(14.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .background(
                             Color(0xFF173344),
-                            RoundedCornerShape(13.dp)
+                            RoundedCornerShape(12.dp)
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        symbol,
-                        fontSize = 23.sp
-                    )
+                    Text(symbol, fontSize = 22.sp)
                 }
 
-                Spacer(Modifier.width(13.dp))
+                Spacer(Modifier.width(12.dp))
 
-                Column(
-                    modifier = Modifier.weight(1f)
-                ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         title,
                         color = AppColors.TextPrimary,
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
 
@@ -940,13 +735,13 @@ private fun PermissionCard(
                         lineHeight = 17.sp
                     )
 
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(5.dp))
 
                     Text(
                         when {
-                            isGranted -> grantedText
+                            isGranted -> "Enabled ✓"
                             notRequired -> "Not required on this Android version"
-                            else -> "Not completed"
+                            else -> "Optional – not enabled"
                         },
                         color = if (isGranted || notRequired) {
                             AppColors.Success
@@ -959,29 +754,19 @@ private fun PermissionCard(
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
 
-            Button(
+            OutlinedButton(
                 onClick = onClick,
                 enabled = !isGranted && !notRequired,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(43.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF173B50),
-                    disabledContainerColor = Color(0xFF263246)
-                )
+                    .height(42.dp),
+                shape = RoundedCornerShape(11.dp)
             ) {
                 Text(
-                    if (isGranted) grantedText else buttonText,
-                    color = if (isGranted || notRequired) {
-                        AppColors.Success
-                    } else {
-                        AppColors.UltronPrimary
-                    },
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
+                    if (isGranted) "Enabled ✓" else buttonText,
+                    fontSize = 12.sp
                 )
             }
         }
