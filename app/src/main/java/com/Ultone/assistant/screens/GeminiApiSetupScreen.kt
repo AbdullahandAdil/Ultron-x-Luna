@@ -1,8 +1,12 @@
 
 package com.ultone.assistant.screens
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,11 +23,82 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ultone.assistant.data.AppPreferences
+import com.ultone.assistant.R
 import com.ultone.assistant.theme.AppColors
 
-private const val ULTRON_VOICE = "Algenib"
-private const val LUNA_VOICE = "Achernar"
+private const val MODEL_PREFS = "ultron_model_files"
+
+private fun getModelUri(
+    context: Context,
+    key: String
+): String? {
+    return context.getSharedPreferences(
+        MODEL_PREFS,
+        Context.MODE_PRIVATE
+    ).getString(key, null)
+}
+
+private fun getFileName(
+    context: Context,
+    uri: Uri
+): String {
+    var name = ""
+
+    context.contentResolver.query(
+        uri,
+        arrayOf(OpenableColumns.DISPLAY_NAME),
+        null,
+        null,
+        null
+    )?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val index = cursor.getColumnIndex(
+                OpenableColumns.DISPLAY_NAME
+            )
+            if (index >= 0) {
+                name = cursor.getString(index) ?: ""
+            }
+        }
+    }
+
+    return name
+}
+
+private fun saveModelFile(
+    context: Context,
+    uri: Uri,
+    key: String,
+    expectedName: String
+): String {
+
+    val fileName = getFileName(context, uri)
+
+    if (!fileName.contains(
+            expectedName,
+            ignoreCase = true
+        )
+    ) {
+        return "Wrong file selected"
+    }
+
+    try {
+        context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
+    } catch (_: Exception) {
+        // Some file providers do not support persistent permission.
+    }
+
+    context.getSharedPreferences(
+        MODEL_PREFS,
+        Context.MODE_PRIVATE
+    ).edit()
+        .putString(key, uri.toString())
+        .apply()
+
+    return "Ready"
+}
 
 @Composable
 fun GeminiApiSetupScreen(
@@ -32,22 +107,80 @@ fun GeminiApiSetupScreen(
     val context = LocalContext.current
     val gold = Color(0xFFD9AE50)
 
-    var apiKey by remember { mutableStateOf("") }
-    var showKey by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf("") }
+    var apiKey by remember {
+        mutableStateOf("")
+    }
 
-    // Fixed voices automatically save hongi.
-    LaunchedEffect(Unit) {
-        AppPreferences.saveUltronVoice(
-            context,
-            ULTRON_VOICE
-        )
+    var showKey by remember {
+        mutableStateOf(false)
+    }
 
-        AppPreferences.saveLunaVoice(
-            context,
-            LUNA_VOICE
+    var errorMessage by remember {
+        mutableStateOf("")
+    }
+
+    var gemmaStatus by remember {
+        mutableStateOf(
+            if (getModelUri(context, "gemma") != null)
+                "Ready" else "Not Added"
         )
     }
+
+    var whisperStatus by remember {
+        mutableStateOf(
+            if (getModelUri(context, "whisper") != null)
+                "Ready" else "Not Added"
+        )
+    }
+
+    var kokoroStatus by remember {
+        mutableStateOf(
+            if (getModelUri(context, "kokoro") != null)
+                "Ready" else "Not Added"
+        )
+    }
+
+    val gemmaPicker =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) {
+                gemmaStatus = saveModelFile(
+                    context,
+                    uri,
+                    "gemma",
+                    "gemma-4-E2B-it"
+                )
+            }
+        }
+
+    val whisperPicker =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) {
+                whisperStatus = saveModelFile(
+                    context,
+                    uri,
+                    "whisper",
+                    "ggml-small-q8_0.bin"
+                )
+            }
+        }
+
+    val kokoroPicker =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) {
+                kokoroStatus = saveModelFile(
+                    context,
+                    uri,
+                    "kokoro",
+                    "kokoro_int8_gpu_fp16"
+                )
+            }
+        }
 
     Column(
         modifier = Modifier
@@ -55,62 +188,52 @@ fun GeminiApiSetupScreen(
             .background(AppColors.Background)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
-            .padding(top = 35.dp, bottom = 30.dp),
+            .padding(top = 28.dp, bottom = 30.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
 
         // LOGO
 
-        Box(
-            modifier = Modifier
-                .size(68.dp)
-                .background(
-                    Color(0xFF1D2432),
-                    RoundedCornerShape(20.dp)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                "♛",
-                color = gold,
-                fontSize = 38.sp
-            )
-        }
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res
+                .painterResource(R.drawable.app_logo),
+            contentDescription = "Ultron x Luna Logo",
+            modifier = Modifier.size(76.dp)
+        )
 
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(18.dp))
 
         Text(
-            "AI CONNECTION SETUP",
+            "AI MODEL SETUP",
             color = gold,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             letterSpacing = 3.sp,
             fontWeight = FontWeight.Bold
         )
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
 
         Text(
-            "Connect Your Gemini AI",
+            "Connect Your Intelligence",
             color = AppColors.TextPrimary,
-            fontSize = 25.sp,
+            fontSize = 23.sp,
             fontWeight = FontWeight.Bold
         )
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
 
         Text(
-            "Apni Gemini API key connect karo aur ULTRON x LUNA ka setup complete karo.",
+            "Ultron x Luna ko online aur offline AI se connect karo.",
             color = AppColors.TextSecondary,
-            fontSize = 13.sp,
-            lineHeight = 21.sp
+            fontSize = 12.sp
         )
 
         Spacer(Modifier.height(28.dp))
 
-        // API KEY SECTION
+        // GEMINI API
 
         SectionHeading(
-            title = "1. GEMINI API KEY",
+            title = "GEMINI ONLINE BRAIN",
             gold = gold
         )
 
@@ -154,141 +277,166 @@ fun GeminiApiSetupScreen(
             )
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
+
+        Text(
+            "Your API key will be encrypted and stored securely on this device.",
+            color = AppColors.TextSecondary,
+            fontSize = 11.sp,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(24.dp))
 
         // API KEY GUIDE
+
+        SectionHeading(
+            title = "API KEY KAISE LEIN?",
+            gold = gold
+        )
+
+        Spacer(Modifier.height(12.dp))
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = Color(0xFF172235),
-            shape = RoundedCornerShape(14.dp)
+            shape = RoundedCornerShape(15.dp)
         ) {
             Column(
-                Modifier.padding(15.dp)
+                modifier = Modifier.padding(16.dp)
             ) {
-                Text(
-                    "API KEY KAISE MILEGI?",
-                    color = gold,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
+                val steps = listOf(
+                    "Google AI Studio website kholo.",
+                    "Google account se sign in karo.",
+                    "Get API Key par tap karo.",
+                    "Create API Key select karo.",
+                    "API key copy karo.",
+                    "Wapas aakar key yahan paste karo."
                 )
 
-                Spacer(Modifier.height(10.dp))
+                steps.forEachIndexed { index, step ->
+                    Row(
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(
+                            "${index + 1}.",
+                            color = gold,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
 
-                Text(
-                    "1. Google AI Studio open karo.\n" +
-                    "2. Apne Google account se sign in karo.\n" +
-                    "3. Get API key par tap karo.\n" +
-                    "4. Create API key select karo.\n" +
-                    "5. Key copy karke yahan paste karo.",
-                    color = AppColors.TextSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 21.sp
-                )
+                        Spacer(Modifier.width(9.dp))
 
-                Spacer(Modifier.height(12.dp))
+                        Text(
+                            step,
+                            color = AppColors.TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 19.sp
+                        )
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                Spacer(Modifier.height(8.dp))
 
                 Button(
                     onClick = {
                         try {
-                            val intent = Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse(
-                                    "https://aistudio.google.com/app/apikey"
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse(
+                                        "https://aistudio.google.com/apikey"
+                                    )
                                 )
                             )
-                            context.startActivity(intent)
                         } catch (_: Exception) {
-                            errorMessage = "Link open nahi ho saka."
+                            errorMessage =
+                                "Google AI Studio open nahi ho saka."
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = gold
                     ),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        "OPEN GOOGLE AI STUDIO ↗",
+                        "GET API KEY  ↗",
                         color = Color(0xFF10131B),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
         }
 
+        Spacer(Modifier.height(28.dp))
+
+        // OFFLINE MODELS
+
+        SectionHeading(
+            title = "OFFLINE AI MODELS",
+            gold = gold
+        )
+
+        Spacer(Modifier.height(6.dp))
+
+        Text(
+            "Apne phone se downloaded model files select karo.",
+            color = AppColors.TextSecondary,
+            fontSize = 11.sp,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        ModelCard(
+            title = "Gemma 4 E2B",
+            description = "Offline AI Brain",
+            status = gemmaStatus,
+            onAdd = {
+                gemmaPicker.launch(arrayOf("*/*"))
+            },
+            gold = gold
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        ModelCard(
+            title = "Whisper Small Q8_0",
+            description = "Speech to Text (STT)",
+            status = whisperStatus,
+            onAdd = {
+                whisperPicker.launch(arrayOf("*/*"))
+            },
+            gold = gold
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        ModelCard(
+            title = "Kokoro TTS",
+            description = "ULTRON & LUNA Voice Engine",
+            status = kokoroStatus,
+            onAdd = {
+                kokoroPicker.launch(arrayOf("*/*"))
+            },
+            gold = gold
+        )
+
         Spacer(Modifier.height(12.dp))
 
         Text(
-            "🔒 API key encrypted Android storage mein save hogi.",
+            "Note: Model select karne par uski file location save hogi. AI runtime integration alag se complete karni hogi.",
             color = AppColors.TextSecondary,
-            fontSize = 11.sp
+            fontSize = 10.sp,
+            lineHeight = 16.sp
         )
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(24.dp))
 
-        // FIXED VOICE INFORMATION
-
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = Color(0xFF172235),
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp)
-            ) {
-                Text(
-                    "ASSISTANT VOICES",
-                    color = gold,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                Text(
-                    "ULTRON  •  Algenib",
-                    color = AppColors.TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Text(
-                    "Deep & Professional Male Voice",
-                    color = AppColors.TextSecondary,
-                    fontSize = 11.sp
-                )
-
-                Spacer(Modifier.height(14.dp))
-
-                Text(
-                    "LUNA  •  Achernar",
-                    color = AppColors.TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Text(
-                    "Soft & Natural Female Voice",
-                    color = AppColors.TextSecondary,
-                    fontSize = 11.sp
-                )
-
-                Spacer(Modifier.height(10.dp))
-
-                Text(
-                    "Dono assistants apni fixed voice automatically use karenge.",
-                    color = gold,
-                    fontSize = 11.sp,
-                    lineHeight = 17.sp
-                )
-            }
-        }
-
-        Spacer(Modifier.height(28.dp))
-
-        // ERROR MESSAGE
+        // ERROR
 
         if (errorMessage.isNotBlank()) {
             Text(
@@ -298,28 +446,19 @@ fun GeminiApiSetupScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
         }
 
-        // CONTINUE BUTTON
+        // CONTINUE
 
         Button(
             onClick = {
                 val key = apiKey.trim()
 
                 if (key.isEmpty()) {
-                    errorMessage = "Gemini API key enter karo."
+                    errorMessage =
+                        "Gemini API key enter karo."
                 } else {
-                    AppPreferences.saveUltronVoice(
-                        context,
-                        ULTRON_VOICE
-                    )
-
-                    AppPreferences.saveLunaVoice(
-                        context,
-                        LUNA_VOICE
-                    )
-
                     onContinue(key)
                 }
             },
@@ -334,9 +473,9 @@ fun GeminiApiSetupScreen(
             )
         ) {
             Text(
-                "CONTINUE  →",
+                "SAVE & CONTINUE  →",
                 color = Color(0xFF10131B),
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -349,6 +488,86 @@ fun GeminiApiSetupScreen(
             fontSize = 10.sp,
             letterSpacing = 2.sp
         )
+    }
+}
+
+@Composable
+private fun ModelCard(
+    title: String,
+    description: String,
+    status: String,
+    onAdd: () -> Unit,
+    gold: Color
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = Color(0xFF151C29),
+        shape = RoundedCornerShape(15.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            Color(0xFF30394A)
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(15.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        title,
+                        color = AppColors.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(Modifier.height(4.dp))
+
+                    Text(
+                        description,
+                        color = AppColors.TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+
+                Text(
+                    status,
+                    color = if (status == "Ready")
+                        Color(0xFF69D69A)
+                    else if (status == "Wrong file selected")
+                        Color(0xFFFF7777)
+                    else
+                        Color(0xFFB5B5B5),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            OutlinedButton(
+                onClick = onAdd,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(43.dp),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = gold
+                )
+            ) {
+                Text(
+                    if (status == "Ready")
+                        "CHANGE MODEL FILE"
+                    else
+                        "ADD MODEL  +",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp
+                )
+            }
+        }
     }
 }
 
