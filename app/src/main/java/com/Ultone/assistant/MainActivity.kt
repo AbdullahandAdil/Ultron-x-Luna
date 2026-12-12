@@ -2,6 +2,7 @@
 package com.ultone.assistant
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -54,8 +55,13 @@ enum class AppPage {
 
 class MainActivity : ComponentActivity() {
 
+    private val assistantLaunch = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        assistantLaunch.value =
+            intent?.action == Intent.ACTION_ASSIST
 
         setContent {
             UltronLunaTheme {
@@ -63,20 +69,41 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = Color(0xFF080B14)
                 ) {
-                    UltronLunaApp()
+                    UltronLunaApp(
+                        startOnAssistant = assistantLaunch.value
+                    )
                 }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+
+        assistantLaunch.value =
+            intent.action == Intent.ACTION_ASSIST
+    }
 }
 
 @Composable
-fun UltronLunaApp() {
+fun UltronLunaApp(
+    startOnAssistant: Boolean = false
+) {
 
     val context = androidx.compose.ui.platform.LocalContext.current
 
     var currentPage by remember {
-        mutableStateOf(AppPage.SPLASH)
+        mutableStateOf(
+            if (
+                startOnAssistant &&
+                AppPreferences.isSetupComplete(context)
+            ) {
+                AppPage.CHAT
+            } else {
+                AppPage.SPLASH
+            }
+        )
     }
 
     var previousPage by remember {
@@ -97,6 +124,16 @@ fun UltronLunaApp() {
 
     var voiceStatus by remember {
         mutableStateOf("Standby")
+    }
+
+    // Handle Assistant launch while app is already open.
+    LaunchedEffect(startOnAssistant) {
+        if (
+            startOnAssistant &&
+            AppPreferences.isSetupComplete(context)
+        ) {
+            currentPage = AppPage.CHAT
+        }
     }
 
     // NAVIGATION
