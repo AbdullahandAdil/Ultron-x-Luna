@@ -198,7 +198,7 @@ fun GeminiApiSetupScreen(
             painter = androidx.compose.ui.res
                 .painterResource(R.drawable.app_logo),
             contentDescription = "Ultron x Luna Logo",
-            modifier = Modifier.size(76.dp)
+            modifier = Modifier.size(110.dp)
         )
 
         Spacer(Modifier.height(18.dp))
