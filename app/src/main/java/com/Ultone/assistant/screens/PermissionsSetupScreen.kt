@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -85,6 +86,10 @@ fun PermissionsSetupScreen(
                 Context.MODE_PRIVATE
             ).getString(MEDIA_MODE, "UNSET") ?: "UNSET"
         )
+    }
+
+    var showMediaOptions by rememberSaveable {
+        mutableStateOf(false)
     }
 
     val runtimeLauncher = rememberLauncherForActivityResult(
@@ -337,73 +342,21 @@ fun PermissionsSetupScreen(
 
         Spacer(Modifier.height(18.dp))
 
-        Text(
-            "PHOTO & VIDEO ACCESS",
-            color = gold,
-            fontSize = 12.sp,
-            letterSpacing = 2.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(Modifier.height(8.dp))
-
-        Text(
-            "Aap decide karein Ultron x Luna ko gallery ka kitna access dena hai.",
-            color = AppColors.TextSecondary,
-            fontSize = 12.sp,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(Modifier.height(10.dp))
-
-        MediaOption(
-            "Allow All",
-            "Photos aur videos ki full library access.",
-            mediaMode == "ALL"
-        ) {
-            if (Build.VERSION.SDK_INT >= 33) {
-                requestPermissions(
-                    "android.permission.READ_MEDIA_IMAGES",
-                    "android.permission.READ_MEDIA_VIDEO"
-                )
-            } else {
-                requestPermissions(
-                    Manifest.permission.READ_EXTERNAL_STORAGE
-                )
+        PermissionCard(
+            "🖼", "Photos & Videos",
+            "Gallery se photos aur videos share karne ka access choose karein.",
+            mediaMode != "UNSET",
+            "Choose / Change Access",
+            alwaysClickable = true,
+            statusText = when (mediaMode) {
+                "ALL" -> if (mediaGranted) "Full media access selected" else "Full access permission pending"
+                "PICK" -> "Selected photos/videos only"
+                "DENIED" -> "Media access denied"
+                else -> "Not selected"
             }
-            saveMediaMode("ALL")
-        }
-
-        MediaOption(
-            "Pick",
-            "Sirf wahi photos/videos select karein jo aap share karna chahte hain.",
-            mediaMode == "PICK"
         ) {
-            saveMediaMode("PICK")
+            showMediaOptions = true
         }
-
-        MediaOption(
-            "Deny",
-            "Gallery access nahi dena.",
-            mediaMode == "DENIED"
-        ) {
-            saveMediaMode("DENIED")
-        }
-
-        Text(
-            when (mediaMode) {
-                "ALL" -> if (mediaGranted) "Full media access selected" else "Media permission pending"
-                "PICK" -> "Selected media only mode"
-                "DENIED" -> "Media access denied by choice"
-                else -> "Abhi koi option select nahi kiya"
-            },
-            color = AppColors.TextSecondary,
-            fontSize = 11.sp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp)
-        )
 
         Spacer(Modifier.height(18.dp))
 
@@ -504,16 +457,42 @@ fun PermissionsSetupScreen(
                     ) as RoleManager
 
                     if (manager.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
+                        Toast.makeText(
+                            context,
+                            "Default assistant list mein Ultron x Luna select karein.",
+                            Toast.LENGTH_LONG
+                        ).show()
+
                         settingsLauncher.launch(
                             manager.createRequestRoleIntent(
                                 RoleManager.ROLE_ASSISTANT
                             )
                         )
                     } else {
-                        openSettings(Settings.ACTION_SETTINGS)
+                        Toast.makeText(
+                            context,
+                            "Is phone mein direct assistant role available nahi hai. Default Apps settings khol rahe hain.",
+                            Toast.LENGTH_LONG
+                        ).show()
+
+                        try {
+                            settingsLauncher.launch(
+                                Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
+                            )
+                        } catch (_: Exception) {
+                            settingsLauncher.launch(
+                                Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+                            )
+                        }
                     }
                 } catch (_: Exception) {
-                    openSettings(Settings.ACTION_SETTINGS)
+                    try {
+                        settingsLauncher.launch(
+                            Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+                        )
+                    } catch (_: Exception) {
+                        openSettings(Settings.ACTION_SETTINGS)
+                    }
                 }
             }
         }
@@ -621,6 +600,75 @@ fun PermissionsSetupScreen(
             letterSpacing = 2.sp
         )
     }
+
+    if (showMediaOptions) {
+        AlertDialog(
+            onDismissRequest = { showMediaOptions = false },
+            title = {
+                Text(
+                    "Photo & Video Access",
+                    color = AppColors.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        "Gallery access ka apna option select karein.",
+                        color = AppColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
+
+                    Spacer(Modifier.height(10.dp))
+
+                    MediaOption(
+                        "Allow All",
+                        "Photos aur videos ki full library access.",
+                        mediaMode == "ALL"
+                    ) {
+                        showMediaOptions = false
+                        saveMediaMode("ALL")
+                        if (Build.VERSION.SDK_INT >= 33) {
+                            requestPermissions(
+                                "android.permission.READ_MEDIA_IMAGES",
+                                "android.permission.READ_MEDIA_VIDEO"
+                            )
+                        } else {
+                            requestPermissions(
+                                Manifest.permission.READ_EXTERNAL_STORAGE
+                            )
+                        }
+                    }
+
+                    MediaOption(
+                        "Pick",
+                        "Sirf wahi photos/videos select karein jo aap share karna chahte hain.",
+                        mediaMode == "PICK"
+                    ) {
+                        saveMediaMode("PICK")
+                        showMediaOptions = false
+                    }
+
+                    MediaOption(
+                        "Deny",
+                        "Gallery access nahi dena.",
+                        mediaMode == "DENIED"
+                    ) {
+                        saveMediaMode("DENIED")
+                        showMediaOptions = false
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showMediaOptions = false }) {
+                    Text("Close", color = Color(0xFFD9AE50))
+                }
+            },
+            containerColor = Color(0xFF172235),
+            titleContentColor = AppColors.TextPrimary,
+            textContentColor = AppColors.TextSecondary
+        )
+    }
 }
 
 @Composable
@@ -679,6 +727,8 @@ private fun PermissionCard(
     isGranted: Boolean,
     buttonText: String,
     notRequired: Boolean = false,
+    alwaysClickable: Boolean = false,
+    statusText: String? = null,
     onClick: () -> Unit
 ) {
     Surface(
@@ -730,7 +780,7 @@ private fun PermissionCard(
                     Spacer(Modifier.height(5.dp))
 
                     Text(
-                        when {
+                        statusText ?: when {
                             isGranted -> "Enabled ✓"
                             notRequired -> "Not required on this Android version"
                             else -> "Optional – not enabled"
@@ -750,14 +800,14 @@ private fun PermissionCard(
 
             OutlinedButton(
                 onClick = onClick,
-                enabled = !isGranted && !notRequired,
+                enabled = (!isGranted || alwaysClickable) && !notRequired,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(42.dp),
                 shape = RoundedCornerShape(11.dp)
             ) {
                 Text(
-                    if (isGranted) "Enabled ✓" else buttonText,
+                    if (isGranted && !alwaysClickable) "Enabled ✓" else buttonText,
                     fontSize = 12.sp
                 )
             }
