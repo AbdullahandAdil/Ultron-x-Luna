@@ -36,8 +36,7 @@ class GeminiLiveAudio {
 
     companion object {
         private const val LIVE_URL =
-            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
-
+    "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent"
         private const val MODEL = "models/gemini-3.8-live"
         private const val INPUT_RATE = 16000
         private const val OUTPUT_RATE = 24000
