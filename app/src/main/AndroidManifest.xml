@@ -3,8 +3,6 @@
 
     <!-- INTERNET -->
     <uses-permission android:name="android.permission.INTERNET" />
-
-    <!-- NETWORK STATUS -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- MICROPHONE -->
@@ -35,11 +33,9 @@
     <uses-permission
         android:name="android.permission.BLUETOOTH"
         android:maxSdkVersion="30" />
-
     <uses-permission
         android:name="android.permission.BLUETOOTH_ADMIN"
         android:maxSdkVersion="30" />
-
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <!-- CALENDAR -->
@@ -48,6 +44,12 @@
 
     <!-- EXACT ALARMS -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
+    <!-- OVERLAY -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- BATTERY OPTIMIZATION -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- SPEECH RECOGNITION -->
     <queries>
@@ -63,6 +65,7 @@
         android:supportsRtl="true"
         android:hardwareAccelerated="true">
 
+        <!-- MAIN ACTIVITY -->
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -73,6 +76,59 @@
             </intent-filter>
 
         </activity>
+
+        <!-- NOTIFICATION ACCESS SERVICE -->
+        <service
+            android:name=".permissions.UltronNotificationListenerService"
+            android:label="Ultron x Luna Notification Access"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+
+        </service>
+
+        <!-- ACCESSIBILITY SERVICE -->
+        <service
+            android:name=".permissions.UltronAccessibilityService"
+            android:label="Ultron x Luna Accessibility"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/ultron_accessibility_config" />
+
+        </service>
+
+        <!-- VOICE INTERACTION SERVICE -->
+        <service
+            android:name=".permissions.UltronVoiceInteractionService"
+            android:label="Ultron x Luna Assistant"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.voice_interaction_service"
+                android:resource="@xml/ultron_voice_interaction" />
+
+        </service>
+
+        <!-- VOICE INTERACTION SESSION -->
+        <service
+            android:name=".permissions.UltronVoiceInteractionSessionService"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:exported="true" />
 
     </application>
 
