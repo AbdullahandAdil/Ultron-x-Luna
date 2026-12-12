@@ -41,7 +41,7 @@ fun SplashScreen() {
     }
 
     // Pehle 1 second sirf splash screen
-    // Phir 1.5 second loading
+    // Agle 1.5 seconds loading
     LaunchedEffect(Unit) {
         delay(1000)
         showLoading = true
@@ -61,7 +61,9 @@ fun SplashScreen() {
             verticalArrangement = Arrangement.Center
         ) {
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(
+                modifier = Modifier.weight(1f)
+            )
 
             // Crown Logo
             Image(
@@ -73,7 +75,9 @@ fun SplashScreen() {
                 contentScale = ContentScale.Fit
             )
 
-            Spacer(modifier = Modifier.height(25.dp))
+            Spacer(
+                modifier = Modifier.height(25.dp)
+            )
 
             // App Name
             Text(
@@ -85,7 +89,9 @@ fun SplashScreen() {
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(
+                modifier = Modifier.height(10.dp)
+            )
 
             // Tagline
             Text(
@@ -96,7 +102,9 @@ fun SplashScreen() {
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(
+                modifier = Modifier.weight(1f)
+            )
 
             // Loading same screen par appear hogi
             AnimatedVisibility(
@@ -117,7 +125,9 @@ fun SplashScreen() {
                         strokeWidth = 2.5.dp
                     )
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(
+                        modifier = Modifier.height(14.dp)
+                    )
 
                     Text(
                         text = "INITIALIZING...",
@@ -128,7 +138,9 @@ fun SplashScreen() {
                 }
             }
 
-            Spacer(modifier = Modifier.height(45.dp))
+            Spacer(
+                modifier = Modifier.height(45.dp)
+            )
         }
     }
 }
