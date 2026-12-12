@@ -121,10 +121,11 @@ class GeminiLiveAudio {
             put("outputAudioTranscription", JSONObject())
         }
 
-        val request = Request.Builder()
-            .url(LIVE_URL)
-            .addHeader("x-goog-api-key", apiKey)
-            .build()
+        
+val request = Request.Builder()
+    .url("$LIVE_URL?key=$apiKey")
+    .build()
+
 
         socket = client.newWebSocket(
             request,
