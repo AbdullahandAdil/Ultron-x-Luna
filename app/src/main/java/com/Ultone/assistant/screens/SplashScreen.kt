@@ -2,6 +2,9 @@
 package com.ultone.assistant.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Image
@@ -40,13 +43,23 @@ fun SplashScreen() {
         mutableStateOf(false)
     }
 
-    // Pehle 1 second sirf splash screen
-    // Agle 1.5 seconds loading
+    // Pehle 1 second splash
+    // Phir loading animation
     LaunchedEffect(Unit) {
         delay(1000)
         showLoading = true
         delay(1500)
     }
+
+    // Logo aur text smoothly upar move honge
+    val brandOffset by animateDpAsState(
+        targetValue = if (showLoading) (-55).dp else 0.dp,
+        animationSpec = tween(
+            durationMillis = 700,
+            easing = FastOutSlowInEasing
+        ),
+        label = "BrandMoveUp"
+    )
 
     Box(
         modifier = Modifier
@@ -55,17 +68,12 @@ fun SplashScreen() {
         contentAlignment = Alignment.Center
     ) {
 
+        // LOGO + TEXT
         Column(
-            modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            modifier = Modifier.offset(y = brandOffset)
         ) {
 
-            Spacer(
-                modifier = Modifier.weight(1f)
-            )
-
-            // Crown Logo
             Image(
                 painter = painterResource(
                     id = R.drawable.app_logo
@@ -79,7 +87,6 @@ fun SplashScreen() {
                 modifier = Modifier.height(25.dp)
             )
 
-            // App Name
             Text(
                 text = "ULTRON X LUNA",
                 color = Color(0xFFD9AE50),
@@ -93,7 +100,6 @@ fun SplashScreen() {
                 modifier = Modifier.height(10.dp)
             )
 
-            // Tagline
             Text(
                 text = "PERSONAL AI ASSISTANT",
                 color = Color(0xFFB8B8B8),
@@ -101,46 +107,44 @@ fun SplashScreen() {
                 letterSpacing = 3.sp,
                 textAlign = TextAlign.Center
             )
+        }
 
-            Spacer(
-                modifier = Modifier.weight(1f)
+        // LOADING
+        AnimatedVisibility(
+            visible = showLoading,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .height(115.dp),
+            enter = fadeIn(
+                animationSpec = tween(600)
+            ) + slideInVertically(
+                animationSpec = tween(600),
+                initialOffsetY = { 30 }
             )
+        ) {
 
-            // Loading same screen par appear hogi
-            AnimatedVisibility(
-                visible = showLoading,
-                enter = fadeIn() +
-                    slideInVertically(
-                        initialOffsetY = { 25 }
-                    )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
 
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(30.dp),
+                    color = Color(0xFFD9AE50),
+                    strokeWidth = 2.5.dp
+                )
 
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(30.dp),
-                        color = Color(0xFFD9AE50),
-                        strokeWidth = 2.5.dp
-                    )
+                Spacer(
+                    modifier = Modifier.height(14.dp)
+                )
 
-                    Spacer(
-                        modifier = Modifier.height(14.dp)
-                    )
-
-                    Text(
-                        text = "INITIALIZING...",
-                        color = Color(0xFFB8B8B8),
-                        fontSize = 11.sp,
-                        letterSpacing = 2.sp
-                    )
-                }
+                Text(
+                    text = "INITIALIZING...",
+                    color = Color(0xFFB8B8B8),
+                    fontSize = 11.sp,
+                    letterSpacing = 2.sp
+                )
             }
-
-            Spacer(
-                modifier = Modifier.height(45.dp)
-            )
         }
     }
 }
