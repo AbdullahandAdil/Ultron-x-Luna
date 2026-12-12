@@ -11,7 +11,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -20,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -34,11 +32,9 @@ import com.ultone.assistant.data.SecureApiKeyStorage
 import com.ultone.assistant.screens.*
 import com.ultone.assistant.theme.UltronLunaTheme
 import kotlinx.coroutines.delay
-import java.io.File
 
 enum class AppPage {
     SPLASH,
-    LOADING,
     GEMINI_API_SETUP,
     PERMISSIONS,
     CUSTOMIZE,
@@ -71,17 +67,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun UltronLunaApp() {
 
-    val context = LocalContext.current
-
-    // Remove old Local AI model files once.
-    LaunchedEffect(Unit) {
-        runCatching {
-            File(
-                context.filesDir,
-                "local_models"
-            ).deleteRecursively()
-        }
-    }
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     var currentPage by remember {
         mutableStateOf(AppPage.SPLASH)
@@ -92,52 +78,48 @@ fun UltronLunaApp() {
     }
 
     var selectedPersona by remember {
-        mutableStateOf(AppPreferences.getPersona(context))
+        mutableStateOf(
+            AppPreferences.getPersona(context)
+        )
     }
 
     var userName by remember {
-        mutableStateOf(AppPreferences.getUserName(context))
+        mutableStateOf(
+            AppPreferences.getUserName(context)
+        )
     }
 
-    // SPLASH -> LOADING -> FIRST SCREEN
+    // SPLASH -> NEXT SCREEN
+    // Total splash duration = 2.5 seconds
 
     LaunchedEffect(currentPage) {
 
-        when (currentPage) {
+        if (currentPage == AppPage.SPLASH) {
 
-            AppPage.SPLASH -> {
-                delay(1800)
-                currentPage = AppPage.LOADING
-            }
+            delay(2500)
 
-            AppPage.LOADING -> {
-                delay(1200)
+            currentPage = when {
 
-                currentPage = when {
+                AppPreferences.isSetupComplete(context) -> {
+                    AppPage.HOME
+                }
 
-                    AppPreferences.isSetupComplete(context) -> {
-                        AppPage.HOME
-                    }
+                !AppPreferences.isGeminiApiComplete(context) ||
+                    !AIProviderPreferences.hasApiKey(
+                        context,
+                        AIProvider.GEMINI
+                    ) -> {
+                    AppPage.GEMINI_API_SETUP
+                }
 
-                    !AppPreferences.isGeminiApiComplete(context) ||
-                        !AIProviderPreferences.hasApiKey(
-                            context,
-                            AIProvider.GEMINI
-                        ) -> {
-                        AppPage.GEMINI_API_SETUP
-                    }
+                !AppPreferences.isPermissionsComplete(context) -> {
+                    AppPage.PERMISSIONS
+                }
 
-                    !AppPreferences.isPermissionsComplete(context) -> {
-                        AppPage.PERMISSIONS
-                    }
-
-                    else -> {
-                        AppPage.CUSTOMIZE
-                    }
+                else -> {
+                    AppPage.CUSTOMIZE
                 }
             }
-
-            else -> Unit
         }
     }
 
@@ -186,12 +168,6 @@ fun UltronLunaApp() {
 
             AppPage.SPLASH -> {
                 SplashScreen()
-            }
-
-            // LOADING
-
-            AppPage.LOADING -> {
-                AppLoadingScreen()
             }
 
             // GEMINI API SETUP
@@ -317,6 +293,7 @@ fun UltronLunaApp() {
                     onNavigate = { navigate(it) },
                     onSettingsClick = { openSettings() }
                 ) {
+
                     ChatScreen(
                         selectedPersona = selectedPersona,
                         userName = userName
@@ -333,6 +310,7 @@ fun UltronLunaApp() {
                     onNavigate = { navigate(it) },
                     onSettingsClick = { openSettings() }
                 ) {
+
                     AgentsScreen()
                 }
             }
@@ -346,6 +324,7 @@ fun UltronLunaApp() {
                     onNavigate = { navigate(it) },
                     onSettingsClick = { openSettings() }
                 ) {
+
                     HistoryScreen()
                 }
             }
@@ -359,6 +338,7 @@ fun UltronLunaApp() {
                     onNavigate = { navigate(it) },
                     onSettingsClick = { openSettings() }
                 ) {
+
                     AboutScreen()
                 }
             }
@@ -378,68 +358,13 @@ fun UltronLunaApp() {
     }
 }
 
-// LOADING SCREEN
-
-@Composable
-fun AppLoadingScreen() {
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF080B14)),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-
-        Image(
-            painter = painterResource(
-                id = R.drawable.app_logo
-            ),
-            contentDescription = "Ultron x Luna",
-            modifier = Modifier.size(105.dp),
-            contentScale = ContentScale.Fit
-        )
-
-        Spacer(
-            modifier = Modifier.height(28.dp)
-        )
-
-        CircularProgressIndicator(
-            modifier = Modifier.size(35.dp),
-            color = Color(0xFFFFC857),
-            strokeWidth = 3.dp
-        )
-
-        Spacer(
-            modifier = Modifier.height(20.dp)
-        )
-
-        Text(
-            text = "Preparing your assistant...",
-            color = Color(0xFFE8EAF0),
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium
-        )
-
-        Spacer(
-            modifier = Modifier.height(8.dp)
-        )
-
-        Text(
-            text = "ULTRON x LUNA",
-            color = Color(0xFFFFC857),
-            fontSize = 12.sp,
-            letterSpacing = 3.sp
-        )
-    }
-}
-
 // COMMON APP HEADER
 
 @Composable
 fun AppHeader(
     onSettingsClick: () -> Unit
 ) {
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -477,6 +402,7 @@ fun AppHeader(
             onClick = onSettingsClick,
             modifier = Modifier.align(Alignment.CenterEnd)
         ) {
+
             Text(
                 text = "⚙",
                 color = Color.White,
@@ -495,6 +421,7 @@ fun PageWithNavigation(
     onSettingsClick: () -> Unit = {},
     content: @Composable () -> Unit
 ) {
+
     Column(
         modifier = Modifier
             .fillMaxSize()
