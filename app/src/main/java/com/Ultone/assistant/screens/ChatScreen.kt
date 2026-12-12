@@ -2,10 +2,8 @@
 package com.ultone.assistant.screens
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -26,7 +24,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -36,9 +33,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ultone.assistant.data.AIService
-import com.ultone.assistant.data.AppPreferences
 import com.ultone.assistant.data.Persona
-import com.ultone.assistant.voice.StreamingSpeech
+import com.ultone.assistant.data.SecureApiKeyStorage
+import com.ultone.assistant.voice.GeminiLiveAudio
+import com.ultone.assistant.voice.LivePersona
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -46,7 +44,6 @@ import kotlinx.coroutines.launch
 import okhttp3.Call
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 
 private val ChatGold = Color(0xFFD9AE50)
@@ -66,13 +63,13 @@ private fun saveChatHistory(
     messages: List<ChatMessage>
 ) {
     try {
-        val jsonArray = JSONArray()
+        val array = JSONArray()
 
-        messages.forEach { chatMessage ->
-            jsonArray.put(
+        messages.forEach {
+            array.put(
                 JSONObject()
-                    .put("text", chatMessage.text)
-                    .put("isUser", chatMessage.isUser)
+                    .put("text", it.text)
+                    .put("isUser", it.isUser)
             )
         }
 
@@ -80,14 +77,11 @@ private fun saveChatHistory(
             "ultone_chat_history",
             Context.MODE_PRIVATE
         ).edit()
-            .putString(
-                "chat_${persona.name}",
-                jsonArray.toString()
-            )
+            .putString("chat_${persona.name}", array.toString())
             .apply()
 
-    } catch (e: Exception) {
-        e.printStackTrace()
+    } catch (error: Exception) {
+        error.printStackTrace()
     }
 }
 
@@ -98,19 +92,19 @@ private fun loadChatHistory(
     persona: Persona
 ): List<ChatMessage> {
     return try {
-        val savedData = context.getSharedPreferences(
+        val saved = context.getSharedPreferences(
             "ultone_chat_history",
             Context.MODE_PRIVATE
         ).getString("chat_${persona.name}", null)
 
-        if (savedData.isNullOrBlank()) {
+        if (saved.isNullOrBlank()) {
             emptyList()
         } else {
-            val jsonArray = JSONArray(savedData)
+            val array = JSONArray(saved)
             val result = mutableListOf<ChatMessage>()
 
-            for (i in 0 until jsonArray.length()) {
-                val item = jsonArray.getJSONObject(i)
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
 
                 result.add(
                     ChatMessage(
@@ -122,8 +116,7 @@ private fun loadChatHistory(
 
             result
         }
-
-    } catch (e: Exception) {
+    } catch (error: Exception) {
         emptyList()
     }
 }
@@ -134,31 +127,18 @@ fun ChatScreen(
     userName: String
 ) {
     val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
 
     val themeColor = when (selectedPersona) {
         Persona.ULTRON -> Color(0xFF24DFFF)
         Persona.LUNA -> Color(0xFFBD65FF)
     }
 
-    var message by remember {
-        mutableStateOf("")
-    }
-
-    var isSending by remember {
-        mutableStateOf(false)
-    }
-
-    var stopRequested by remember {
-        mutableStateOf(false)
-    }
-
-    var attachmentMenuExpanded by remember {
-        mutableStateOf(false)
-    }
-
-    var voiceEnabled by remember {
-        mutableStateOf(AppPreferences.isVoiceEnabled(context))
-    }
+    var message by remember { mutableStateOf("") }
+    var isSending by remember { mutableStateOf(false) }
+    var isLiveConnected by remember { mutableStateOf(false) }
+    var isListening by remember { mutableStateOf(false) }
+    var attachmentMenuExpanded by remember { mutableStateOf(false) }
 
     var selectedImageBytes by remember {
         mutableStateOf<ByteArray?>(null)
@@ -179,197 +159,158 @@ fun ChatScreen(
     }
 
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
 
-    // GEMINI TTS
+    var liveResponseIndex by remember { mutableIntStateOf(-1) }
+    var liveUserIndex by remember { mutableIntStateOf(-1) }
 
-    val speech = remember(context, selectedPersona) {
-        StreamingSpeech(context, selectedPersona)
+    val liveAudio = remember(selectedPersona) {
+        GeminiLiveAudio()
     }
 
-    DisposableEffect(speech) {
-        onDispose {
-            speech.release()
-        }
-    }
-
-    // ACTIVE GEMINI REQUEST
-
-    val activeCall = remember {
+    val activeImageCall = remember {
         AtomicReference<Call?>(null)
     }
 
-    var sendJob by remember {
+    var imageJob by remember {
         mutableStateOf<Job?>(null)
     }
 
-    // STOP GENERATION AND AUDIO
+    // GEMINI LIVE LISTENER
 
-    fun stopGeneration() {
-        stopRequested = true
+    val liveListener = remember(selectedPersona) {
+        object : GeminiLiveAudio.Listener {
 
-        activeCall.getAndSet(null)?.cancel()
+            override fun onConnected() {
+                isLiveConnected = true
+            }
 
-        speech.stop()
+            override fun onDisconnected() {
+                isLiveConnected = false
+                isListening = false
+                isSending = false
+            }
 
-        sendJob?.cancel()
-        sendJob = null
+            override fun onUserTranscript(text: String) {
+                if (text.isBlank()) return
 
-        isSending = false
+                if (
+                    liveUserIndex < 0 ||
+                    liveUserIndex !in messages.indices
+                ) {
+                    messages.add(
+                        ChatMessage(text, true)
+                    )
+                    liveUserIndex = messages.lastIndex
+                } else {
+                    val old = messages[liveUserIndex]
+                    messages[liveUserIndex] = old.copy(
+                        text = old.text + text
+                    )
+                }
 
-        saveChatHistory(
-            context,
-            selectedPersona,
-            messages
-        )
+                saveChatHistory(
+                    context,
+                    selectedPersona,
+                    messages
+                )
+            }
+
+            override fun onAssistantTranscript(text: String) {
+                if (text.isBlank()) return
+
+                if (
+                    liveResponseIndex < 0 ||
+                    liveResponseIndex !in messages.indices
+                ) {
+                    messages.add(
+                        ChatMessage(text, false)
+                    )
+                    liveResponseIndex = messages.lastIndex
+                } else {
+                    val old = messages[liveResponseIndex]
+                    messages[liveResponseIndex] = old.copy(
+                        text = old.text + text
+                    )
+                }
+
+                saveChatHistory(
+                    context,
+                    selectedPersona,
+                    messages
+                )
+            }
+
+            override fun onTurnComplete() {
+                isSending = false
+                liveResponseIndex = -1
+                liveUserIndex = -1
+
+                saveChatHistory(
+                    context,
+                    selectedPersona,
+                    messages
+                )
+            }
+
+            override fun onError(message: String) {
+                isSending = false
+                isListening = false
+
+                Toast.makeText(
+                    context,
+                    message,
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
-    // GALLERY PICKER
+    // CONNECT TO GEMINI LIVE
 
-    val galleryLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.PickVisualMedia()
-        ) { uri ->
-
-            if (uri != null) {
-                try {
-                    val mime = context.contentResolver
-                        .getType(uri) ?: "image/jpeg"
-
-                    val allowedTypes = setOf(
-                        "image/jpeg",
-                        "image/png",
-                        "image/webp",
-                        "image/gif"
-                    )
-
-                    if (mime !in allowedTypes) {
-                        throw Exception("Unsupported image format")
-                    }
-
-                    val bytes = context.contentResolver
-                        .openInputStream(uri)
-                        ?.use { it.readBytes() }
-                        ?: throw Exception("Unable to read image")
-
-                    if (bytes.isEmpty()) {
-                        throw Exception("Image is empty")
-                    }
-
-                    if (bytes.size > 15 * 1024 * 1024) {
-                        throw Exception(
-                            "Image must be smaller than 15 MB"
-                        )
-                    }
-
-                    val bitmap = BitmapFactory.decodeByteArray(
-                        bytes, 0, bytes.size
-                    ) ?: throw Exception("Invalid image")
-
-                    selectedImageBytes = bytes
-                    selectedImageMime = mime
-                    selectedImageBitmap = bitmap
-
-                } catch (error: Exception) {
-                    Toast.makeText(
-                        context,
-                        error.message ?: "Image selection failed",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }
-
-    // CAMERA
-
-    val cameraLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.TakePicturePreview()
-        ) { bitmap ->
-
-            if (bitmap != null) {
-                try {
-                    val output = java.io.ByteArrayOutputStream()
-
-                    bitmap.compress(
-                        Bitmap.CompressFormat.JPEG,
-                        90,
-                        output
-                    )
-
-                    selectedImageBytes = output.toByteArray()
-                    selectedImageMime = "image/jpeg"
-                    selectedImageBitmap = bitmap
-
-                } catch (error: Exception) {
-                    Toast.makeText(
-                        context,
-                        "Camera image failed",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }
-
-    // VOICE INPUT
-
-    val voiceLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.StartActivityForResult()
-        ) { result ->
-
-            if (result.resultCode == android.app.Activity.RESULT_OK) {
-                val spokenText = result.data
-                    ?.getStringArrayListExtra(
-                        RecognizerIntent.EXTRA_RESULTS
-                    )
-                    ?.firstOrNull()
-
-                if (!spokenText.isNullOrBlank()) {
-                    message = if (message.isBlank()) {
-                        spokenText
-                    } else {
-                        "$message $spokenText"
-                    }
-                }
-            }
-        }
-
-    // OPEN VOICE INPUT
-
-    fun openVoiceInput() {
+    LaunchedEffect(liveAudio, selectedPersona) {
         try {
-            val intent = Intent(
-                RecognizerIntent.ACTION_RECOGNIZE_SPEECH
-            ).apply {
-                putExtra(
-                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                )
+            val apiKey = SecureApiKeyStorage
+                .getGeminiApiKey(context)
 
-                putExtra(
-                    RecognizerIntent.EXTRA_LANGUAGE,
-                    Locale.getDefault().toLanguageTag()
-                )
+            if (apiKey.isNullOrBlank()) {
+                Toast.makeText(
+                    context,
+                    "Gemini API key nahi mili.",
+                    Toast.LENGTH_LONG
+                ).show()
 
-                putExtra(
-                    RecognizerIntent.EXTRA_PROMPT,
-                    "Speak your message"
-                )
+                return@LaunchedEffect
             }
 
-            voiceLauncher.launch(intent)
+            val persona = when (selectedPersona) {
+                Persona.ULTRON -> LivePersona.ULTRON
+                Persona.LUNA -> LivePersona.LUNA
+            }
+
+            liveAudio.start(
+                apiKey = apiKey,
+                persona = persona,
+                listener = liveListener
+            )
 
         } catch (error: Exception) {
             Toast.makeText(
                 context,
-                "Voice input is not available.",
+                "Live connection error: ${error.message}",
                 Toast.LENGTH_LONG
             ).show()
         }
     }
 
-    // GREETING
+    // RELEASE RESOURCES
+
+    DisposableEffect(liveAudio) {
+        onDispose {
+            liveAudio.stop()
+        }
+    }
+
+    // FIRST GREETING
 
     LaunchedEffect(selectedPersona, userName) {
         if (messages.isEmpty()) {
@@ -380,7 +321,11 @@ fun ChatScreen(
                 )
             )
 
-            saveChatHistory(context, selectedPersona, messages)
+            saveChatHistory(
+                context,
+                selectedPersona,
+                messages
+            )
         }
     }
 
@@ -388,150 +333,267 @@ fun ChatScreen(
 
     LaunchedEffect(
         messages.size,
-        messages.lastOrNull()?.text,
-        isSending
+        messages.lastOrNull()?.text
     ) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.lastIndex)
         }
     }
 
-    // SEND MESSAGE
+    // SEND TEXT THROUGH LIVE AUDIO
 
-    fun sendMessage() {
-        val userMessage = message.trim()
-        val imageToSend = selectedImageBytes
-        val mimeToSend = selectedImageMime
+    fun sendLiveMessage() {
+        val text = message.trim()
 
-        if (
-            (userMessage.isEmpty() && imageToSend == null) ||
-            isSending
-        ) {
+        if (text.isBlank() || isSending) return
+
+        if (!isLiveConnected) {
+            Toast.makeText(
+                context,
+                "Gemini Live abhi connect ho raha hai.",
+                Toast.LENGTH_SHORT
+            ).show()
+
             return
         }
 
-        stopRequested = false
-        voiceEnabled = AppPreferences.isVoiceEnabled(context)
+        messages.add(
+            ChatMessage(text, true)
+        )
 
-        val displayMessage = buildString {
-            if (userMessage.isNotBlank()) {
-                append(userMessage)
+        liveUserIndex = messages.lastIndex
+
+        messages.add(
+            ChatMessage("", false)
+        )
+
+        liveResponseIndex = messages.lastIndex
+
+        saveChatHistory(
+            context,
+            selectedPersona,
+            messages
+        )
+
+        message = ""
+        isSending = true
+
+        liveAudio.sendText(text)
+    }
+
+    // MICROPHONE CONTROL
+
+    fun toggleLiveMicrophone() {
+        if (!isLiveConnected) {
+            Toast.makeText(
+                context,
+                "Gemini Live connection ready hone dein.",
+                Toast.LENGTH_SHORT
+            ).show()
+
+            return
+        }
+
+        if (isListening) {
+            liveAudio.stopListening()
+            isListening = false
+        } else {
+            liveUserIndex = -1
+            liveResponseIndex = -1
+            isListening = true
+
+            liveAudio.startListening()
+        }
+    }
+
+    // STOP GENERATION
+
+    fun stopGeneration() {
+        if (isListening) {
+            liveAudio.stopListening()
+            isListening = false
+        }
+
+        activeImageCall.getAndSet(null)?.cancel()
+
+        imageJob?.cancel()
+        imageJob = null
+
+        isSending = false
+        liveResponseIndex = -1
+        liveUserIndex = -1
+
+        liveAudio.stop()
+        isLiveConnected = false
+
+        saveChatHistory(
+            context,
+            selectedPersona,
+            messages
+        )
+
+        scope.launch {
+            delay(500)
+
+            val apiKey = SecureApiKeyStorage
+                .getGeminiApiKey(context)
+
+            if (!apiKey.isNullOrBlank()) {
+                val persona = when (selectedPersona) {
+                    Persona.ULTRON -> LivePersona.ULTRON
+                    Persona.LUNA -> LivePersona.LUNA
+                }
+
+                liveAudio.start(
+                    apiKey = apiKey,
+                    persona = persona,
+                    listener = liveListener
+                )
+            }
+        }
+    }
+
+    // GALLERY PICKER
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val mime = context.contentResolver.getType(uri)
+                    ?: "image/jpeg"
+
+                val allowed = setOf(
+                    "image/jpeg",
+                    "image/png",
+                    "image/webp",
+                    "image/gif"
+                )
+
+                if (mime !in allowed) {
+                    throw Exception("Unsupported image format")
+                }
+
+                val bytes = context.contentResolver
+                    .openInputStream(uri)
+                    ?.use { it.readBytes() }
+                    ?: throw Exception("Image read nahi ho saki")
+
+                if (bytes.isEmpty() || bytes.size > 15 * 1024 * 1024) {
+                    throw Exception("Image 15 MB se chhoti honi chahiye")
+                }
+
+                val bitmap = BitmapFactory.decodeByteArray(
+                    bytes,
+                    0,
+                    bytes.size
+                ) ?: throw Exception("Invalid image")
+
+                selectedImageBytes = bytes
+                selectedImageMime = mime
+                selectedImageBitmap = bitmap
+
+            } catch (error: Exception) {
+                Toast.makeText(
+                    context,
+                    error.message ?: "Image selection failed",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    // CAMERA
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap != null) {
+            try {
+                val output = java.io.ByteArrayOutputStream()
+
+                bitmap.compress(
+                    Bitmap.CompressFormat.JPEG,
+                    90,
+                    output
+                )
+
+                selectedImageBytes = output.toByteArray()
+                selectedImageMime = "image/jpeg"
+                selectedImageBitmap = bitmap
+
+            } catch (error: Exception) {
+                Toast.makeText(
+                    context,
+                    "Camera image failed",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    // SEND IMAGE USING OLD AI SERVICE
+
+    fun sendImageMessage() {
+        val userText = message.trim()
+        val imageBytes = selectedImageBytes ?: return
+        val imageMime = selectedImageMime
+
+        if (isSending) return
+
+        val displayText = buildString {
+            if (userText.isNotBlank()) {
+                append(userText)
             }
 
-            if (imageToSend != null) {
-                if (isNotEmpty()) append("\n\n")
-                append("📷 Image attached")
+            if (isNotEmpty()) {
+                append("\n\n")
             }
+
+            append("📷 Image attached")
         }
 
         messages.add(
-            ChatMessage(
-                text = displayMessage,
-                isUser = true
-            )
+            ChatMessage(displayText, true)
         )
 
-        val aiMessageIndex = messages.size
+        val answerIndex = messages.size
 
         messages.add(
-            ChatMessage(
-                text = "",
-                isUser = false
-            )
+            ChatMessage("", false)
         )
 
-        saveChatHistory(context, selectedPersona, messages)
+        saveChatHistory(
+            context,
+            selectedPersona,
+            messages
+        )
 
         message = ""
         selectedImageBytes = null
         selectedImageBitmap = null
         isSending = true
 
-        // Start a fresh TTS session for this response.
-        speech.start()
-
-        sendJob = scope.launch {
-
-            // Audio completion ke liye wait status.
-            var waitingForSpeech = false
-
+        imageJob = scope.launch {
             try {
                 AIService.streamReply(
                     context = context,
-                    message = userMessage,
+                    message = userText,
                     persona = selectedPersona,
-                    imageBytes = imageToSend,
-                    imageMimeType = mimeToSend,
+                    imageBytes = imageBytes,
+                    imageMimeType = imageMime,
                     onCallCreated = { call ->
-                        activeCall.set(call)
-
-                        if (stopRequested) {
-                            call.cancel()
-                        }
+                        activeImageCall.set(call)
                     }
                 ).collect { chunk ->
 
-                    // TEXT TO GEMINI TTS
+                    if (answerIndex in messages.indices) {
+                        val old = messages[answerIndex]
 
-                    if (voiceEnabled && !stopRequested) {
-                        speech.addText(chunk)
+                        messages[answerIndex] = old.copy(
+                            text = old.text + chunk
+                        )
                     }
-
-                    // STREAMING TEXT DISPLAY
-
-                    val pieces = Regex(
-                        "\\S+\\s*|\\s+"
-                    ).findAll(chunk).map {
-                        it.value
-                    }
-
-                    for (piece in pieces) {
-                        if (stopRequested) break
-
-                        val currentMessage =
-                            messages[aiMessageIndex]
-
-                        messages[aiMessageIndex] =
-                            currentMessage.copy(
-                                text = currentMessage.text + piece
-                            )
-
-                        delay(35L)
-                    }
-                }
-
-                // WAIT UNTIL GEMINI AUDIO FINISHES
-
-                if (!stopRequested && voiceEnabled) {
-                    waitingForSpeech = true
-
-                    speech.finish(
-                        onComplete = {
-                            scope.launch {
-                                isSending = false
-                            }
-                        },
-                        onError = { voiceError ->
-                            scope.launch {
-                                if (aiMessageIndex in messages.indices) {
-                                    val currentMessage =
-                                        messages[aiMessageIndex]
-
-                                    messages[aiMessageIndex] =
-                                        currentMessage.copy(
-                                            text = currentMessage.text +
-                                                "\n\n[Voice error: $voiceError]"
-                                        )
-
-                                    saveChatHistory(
-                                        context,
-                                        selectedPersona,
-                                        messages
-                                    )
-                                }
-                            }
-                        }
-                    )
                 }
 
                 saveChatHistory(
@@ -541,36 +603,15 @@ fun ChatScreen(
                 )
 
             } catch (error: CancellationException) {
-                speech.stop()
-
-                saveChatHistory(
-                    context,
-                    selectedPersona,
-                    messages
-                )
-
                 throw error
 
             } catch (error: Exception) {
-                speech.stop()
+                if (answerIndex in messages.indices) {
+                    val old = messages[answerIndex]
 
-                if (!stopRequested) {
-                    val errorMessage = error.message
-                        ?: "Something went wrong. Please try again."
-
-                    val currentMessage =
-                        messages[aiMessageIndex]
-
-                    val updatedText =
-                        if (currentMessage.text.isBlank()) {
-                            "Error: $errorMessage"
-                        } else {
-                            currentMessage.text +
-                                "\n\n[Connection error: $errorMessage]"
-                        }
-
-                    messages[aiMessageIndex] =
-                        currentMessage.copy(text = updatedText)
+                    messages[answerIndex] = old.copy(
+                        text = "Error: ${error.message ?: "Request failed"}"
+                    )
                 }
 
                 saveChatHistory(
@@ -580,15 +621,20 @@ fun ChatScreen(
                 )
 
             } finally {
-                activeCall.set(null)
-
-                // Audio chal rahi ho to Stop button mat hatao.
-                if (!waitingForSpeech) {
-                    isSending = false
-                }
-
-                sendJob = null
+                activeImageCall.set(null)
+                isSending = false
+                imageJob = null
             }
+        }
+    }
+
+    // SEND BUTTON ACTION
+
+    fun sendMessage() {
+        if (selectedImageBytes != null) {
+            sendImageMessage()
+        } else {
+            sendLiveMessage()
         }
     }
 
@@ -623,12 +669,17 @@ fun ChatScreen(
             Spacer(modifier = Modifier.height(5.dp))
 
             Text(
-                text = if (isSending) {
-                    "${selectedPersona.name} is responding..."
-                } else {
-                    "Your personal conversation space"
+                text = when {
+                    isListening -> "Listening..."
+                    isSending -> "${selectedPersona.name} is responding..."
+                    isLiveConnected -> "Live connection ready"
+                    else -> "Connecting to Gemini Live..."
                 },
-                color = themeColor,
+                color = if (isListening) {
+                    Color(0xFFFF7777)
+                } else {
+                    themeColor
+                },
                 fontSize = 12.sp
             )
         }
@@ -744,7 +795,7 @@ fun ChatScreen(
                     vertical = 10.dp
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
 
             // ATTACHMENT MENU
@@ -754,8 +805,8 @@ fun ChatScreen(
                     onClick = {
                         attachmentMenuExpanded = true
                     },
-                    enabled = !isSending,
-                    modifier = Modifier.size(48.dp),
+                    enabled = !isSending && !isListening,
+                    modifier = Modifier.size(46.dp),
                     shape = CircleShape,
                     contentPadding = PaddingValues(0.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
@@ -765,8 +816,7 @@ fun ChatScreen(
                 ) {
                     Text(
                         "+",
-                        fontSize = 27.sp,
-                        fontWeight = FontWeight.Normal
+                        fontSize = 27.sp
                     )
                 }
 
@@ -783,9 +833,11 @@ fun ChatScreen(
                         },
                         onClick = {
                             attachmentMenuExpanded = false
+
                             galleryLauncher.launch(
                                 PickVisualMediaRequest(
-                                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                                    ActivityResultContracts
+                                        .PickVisualMedia.ImageOnly
                                 )
                             )
                         }
@@ -798,16 +850,6 @@ fun ChatScreen(
                         onClick = {
                             attachmentMenuExpanded = false
                             cameraLauncher.launch(null)
-                        }
-                    )
-
-                    DropdownMenuItem(
-                        text = {
-                            Text("🎙 Voice input", color = Color.White)
-                        },
-                        onClick = {
-                            attachmentMenuExpanded = false
-                            openVoiceInput()
                         }
                     )
                 }
@@ -862,6 +904,31 @@ fun ChatScreen(
                 )
             }
 
+            // MICROPHONE BUTTON
+
+            FilledTonalButton(
+                onClick = {
+                    toggleLiveMicrophone()
+                },
+                enabled = !isSending || isListening,
+                modifier = Modifier.size(46.dp),
+                shape = CircleShape,
+                contentPadding = PaddingValues(0.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = if (isListening) {
+                        Color(0xFFFF5555)
+                    } else {
+                        ChatCard
+                    },
+                    contentColor = Color.White
+                )
+            ) {
+                Text(
+                    if (isListening) "■" else "🎙",
+                    fontSize = 19.sp
+                )
+            }
+
             // SEND / STOP BUTTON
 
             Button(
@@ -875,7 +942,7 @@ fun ChatScreen(
                 enabled = isSending ||
                     message.isNotBlank() ||
                     selectedImageBytes != null,
-                modifier = Modifier.size(50.dp),
+                modifier = Modifier.size(48.dp),
                 shape = CircleShape,
                 contentPadding = PaddingValues(0.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -988,7 +1055,7 @@ private fun ChatBubble(
 
                     if (isStreaming && text.isNotEmpty()) {
                         Text(
-                            text = " ▍",
+                            " ▍",
                             color = themeColor,
                             fontWeight = FontWeight.Bold
                         )
