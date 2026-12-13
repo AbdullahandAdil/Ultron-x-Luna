@@ -32,6 +32,8 @@ import com.ultone.assistant.screens.*
 import com.ultone.assistant.theme.UltronLunaTheme
 import com.ultone.assistant.voice.VoiceAssistantController
 import com.ultone.assistant.voice.VoiceCommandHandler
+import com.ultone.assistant.voice.WhisperModelManager
+import com.ultone.assistant.voice.WhisperNative
 import kotlinx.coroutines.delay
 
 enum class AppPage {
@@ -117,6 +119,22 @@ fun UltronLunaApp(
 
     var voiceStatus by remember {
         mutableStateOf("Standby")
+    }
+
+    // AUTOMATIC WHISPER MODEL LOADING
+
+    LaunchedEffect(Unit) {
+        if (
+            AppPreferences.isSetupComplete(context) &&
+            WhisperModelManager.isModelDownloaded(context) &&
+            !WhisperNative.isModelLoaded()
+        ) {
+            try {
+                WhisperModelManager.loadModel(context)
+            } catch (_: Exception) {
+                // App ko normal chalne do.
+            }
+        }
     }
 
     // ASSISTANT GESTURE
