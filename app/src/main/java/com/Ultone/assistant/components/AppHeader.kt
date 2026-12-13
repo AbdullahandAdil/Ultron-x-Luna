@@ -38,8 +38,8 @@ fun AppHeader(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(96.dp)
-                .padding(horizontal = 20.dp),
+                .height(75.dp)
+                .padding(horizontal = 15.dp),
             contentAlignment = Alignment.Center
         ) {
             Box(Modifier.align(Alignment.CenterStart)) {
@@ -47,7 +47,7 @@ fun AppHeader(
                     Text(
                         "☰",
                         color = Color.White,
-                        fontSize = 28.sp
+                        fontSize = 25.sp
                     )
                 }
 
@@ -84,13 +84,13 @@ fun AppHeader(
                 }
             }
 
-            // Crown logo: size unchanged
+            // Crown logo
             Image(
                 painter = painterResource(id = R.drawable.app_logo),
                 contentDescription = "Ultron x Luna Logo",
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .size(96.dp)
+                    .size(75.dp)
             )
 
             IconButton(
@@ -100,7 +100,7 @@ fun AppHeader(
                 Text(
                     "⚙",
                     color = HeaderGold,
-                    fontSize = 30.sp
+                    fontSize = 25.sp
                 )
             }
         }
@@ -108,7 +108,7 @@ fun AppHeader(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp)
+                .padding(horizontal = 15.dp)
                 .height(1.dp)
                 .background(HeaderLine)
         )
