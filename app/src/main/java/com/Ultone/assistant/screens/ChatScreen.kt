@@ -1,3 +1,4 @@
+
 package com.ultone.assistant.screens
 
 import android.content.Context
@@ -34,12 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ultone.assistant.data.AIService
 import com.ultone.assistant.data.Persona
-import com.ultone.assistant.data.SecureApiKeyStorage
-import com.ultone.assistant.voice.GeminiLiveAudio
-import com.ultone.assistant.voice.LivePersona
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.Call
 import org.json.JSONArray
@@ -116,6 +113,7 @@ private fun loadChatHistory(
 
             result
         }
+
     } catch (error: Exception) {
         emptyList()
     }
@@ -134,11 +132,17 @@ fun ChatScreen(
         Persona.LUNA -> Color(0xFFBD65FF)
     }
 
-    var message by remember { mutableStateOf("") }
-    var isSending by remember { mutableStateOf(false) }
-    var isLiveConnected by remember { mutableStateOf(false) }
-    var isListening by remember { mutableStateOf(false) }
-    var attachmentMenuExpanded by remember { mutableStateOf(false) }
+    var message by remember {
+        mutableStateOf("")
+    }
+
+    var isSending by remember {
+        mutableStateOf(false)
+    }
+
+    var attachmentMenuExpanded by remember {
+        mutableStateOf(false)
+    }
 
     var selectedImageBytes by remember {
         mutableStateOf<ByteArray?>(null)
@@ -154,18 +158,16 @@ fun ChatScreen(
 
     val messages = remember(context, selectedPersona) {
         mutableStateListOf<ChatMessage>().apply {
-            addAll(loadChatHistory(context, selectedPersona))
+            addAll(
+                loadChatHistory(
+                    context,
+                    selectedPersona
+                )
+            )
         }
     }
 
     val listState = rememberLazyListState()
-
-    var liveResponseIndex by remember { mutableIntStateOf(-1) }
-    var liveUserIndex by remember { mutableIntStateOf(-1) }
-
-    val liveAudio = remember(selectedPersona) {
-        GeminiLiveAudio()
-    }
 
     val activeImageCall = remember {
         AtomicReference<Call?>(null)
@@ -173,141 +175,6 @@ fun ChatScreen(
 
     var imageJob by remember {
         mutableStateOf<Job?>(null)
-    }
-
-    // GEMINI LIVE LISTENER
-
-    val liveListener = remember(selectedPersona) {
-        object : GeminiLiveAudio.Listener {
-
-            override fun onConnected() {
-                isLiveConnected = true
-            }
-
-            override fun onDisconnected() {
-                isLiveConnected = false
-                isListening = false
-                isSending = false
-            }
-
-            override fun onUserTranscript(text: String) {
-                if (text.isBlank()) return
-
-                if (
-                    liveUserIndex < 0 ||
-                    liveUserIndex !in messages.indices
-                ) {
-                    messages.add(
-                        ChatMessage(text, true)
-                    )
-                    liveUserIndex = messages.lastIndex
-                } else {
-                    val old = messages[liveUserIndex]
-                    messages[liveUserIndex] = old.copy(
-                        text = old.text + text
-                    )
-                }
-
-                saveChatHistory(
-                    context,
-                    selectedPersona,
-                    messages
-                )
-            }
-
-            override fun onAssistantTranscript(text: String) {
-                if (text.isBlank()) return
-
-                if (
-                    liveResponseIndex < 0 ||
-                    liveResponseIndex !in messages.indices
-                ) {
-                    messages.add(
-                        ChatMessage(text, false)
-                    )
-                    liveResponseIndex = messages.lastIndex
-                } else {
-                    val old = messages[liveResponseIndex]
-                    messages[liveResponseIndex] = old.copy(
-                        text = old.text + text
-                    )
-                }
-
-                saveChatHistory(
-                    context,
-                    selectedPersona,
-                    messages
-                )
-            }
-
-            override fun onTurnComplete() {
-                isSending = false
-                liveResponseIndex = -1
-                liveUserIndex = -1
-
-                saveChatHistory(
-                    context,
-                    selectedPersona,
-                    messages
-                )
-            }
-
-            override fun onError(message: String) {
-                isSending = false
-                isListening = false
-
-                Toast.makeText(
-                    context,
-                    message,
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }
-    }
-
-    // CONNECT TO GEMINI LIVE
-
-    LaunchedEffect(liveAudio, selectedPersona) {
-        try {
-            val apiKey = SecureApiKeyStorage
-                .getGeminiApiKey(context)
-
-            if (apiKey.isNullOrBlank()) {
-                Toast.makeText(
-                    context,
-                    "Gemini API key nahi mili.",
-                    Toast.LENGTH_LONG
-                ).show()
-
-                return@LaunchedEffect
-            }
-
-            val persona = when (selectedPersona) {
-                Persona.ULTRON -> LivePersona.ULTRON
-                Persona.LUNA -> LivePersona.LUNA
-            }
-
-            liveAudio.start(
-                apiKey = apiKey,
-                persona = persona,
-                listener = liveListener
-            )
-
-        } catch (error: Exception) {
-            Toast.makeText(
-                context,
-                "Live connection error: ${error.message}",
-                Toast.LENGTH_LONG
-            ).show()
-        }
-    }
-
-    // RELEASE RESOURCES
-
-    DisposableEffect(liveAudio) {
-        onDispose {
-            liveAudio.stop()
-        }
     }
 
     // FIRST GREETING
@@ -336,120 +203,9 @@ fun ChatScreen(
         messages.lastOrNull()?.text
     ) {
         if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
-        }
-    }
-
-    // SEND TEXT THROUGH LIVE AUDIO
-
-    fun sendLiveMessage() {
-        val text = message.trim()
-
-        if (text.isBlank() || isSending) return
-
-        if (!isLiveConnected) {
-            Toast.makeText(
-                context,
-                "Gemini Live abhi connect ho raha hai.",
-                Toast.LENGTH_SHORT
-            ).show()
-
-            return
-        }
-
-        messages.add(
-            ChatMessage(text, true)
-        )
-
-        liveUserIndex = messages.lastIndex
-
-        messages.add(
-            ChatMessage("", false)
-        )
-
-        liveResponseIndex = messages.lastIndex
-
-        saveChatHistory(
-            context,
-            selectedPersona,
-            messages
-        )
-
-        message = ""
-        isSending = true
-
-        liveAudio.sendText(text)
-    }
-
-    // MICROPHONE CONTROL
-
-    fun toggleLiveMicrophone() {
-        if (!isLiveConnected) {
-            Toast.makeText(
-                context,
-                "Gemini Live connection ready hone dein.",
-                Toast.LENGTH_SHORT
-            ).show()
-
-            return
-        }
-
-        if (isListening) {
-            liveAudio.stopListening()
-            isListening = false
-        } else {
-            liveUserIndex = -1
-            liveResponseIndex = -1
-            isListening = true
-
-            liveAudio.startListening()
-        }
-    }
-
-    // STOP GENERATION
-
-    fun stopGeneration() {
-        if (isListening) {
-            liveAudio.stopListening()
-            isListening = false
-        }
-
-        activeImageCall.getAndSet(null)?.cancel()
-
-        imageJob?.cancel()
-        imageJob = null
-
-        isSending = false
-        liveResponseIndex = -1
-        liveUserIndex = -1
-
-        liveAudio.stop()
-        isLiveConnected = false
-
-        saveChatHistory(
-            context,
-            selectedPersona,
-            messages
-        )
-
-        scope.launch {
-            delay(500)
-
-            val apiKey = SecureApiKeyStorage
-                .getGeminiApiKey(context)
-
-            if (!apiKey.isNullOrBlank()) {
-                val persona = when (selectedPersona) {
-                    Persona.ULTRON -> LivePersona.ULTRON
-                    Persona.LUNA -> LivePersona.LUNA
-                }
-
-                liveAudio.start(
-                    apiKey = apiKey,
-                    persona = persona,
-                    listener = liveListener
-                )
-            }
+            listState.animateScrollToItem(
+                messages.lastIndex
+            )
         }
     }
 
@@ -461,8 +217,8 @@ fun ChatScreen(
 
         if (uri != null) {
             try {
-                val mime = context.contentResolver.getType(uri)
-                    ?: "image/jpeg"
+                val mime = context.contentResolver
+                    .getType(uri) ?: "image/jpeg"
 
                 val allowed = setOf(
                     "image/jpeg",
@@ -480,7 +236,9 @@ fun ChatScreen(
                 val bytes = context.contentResolver
                     .openInputStream(uri)
                     ?.use { it.readBytes() }
-                    ?: throw Exception("Image read nahi ho saki")
+                    ?: throw Exception(
+                        "Image read nahi ho saki"
+                    )
 
                 if (
                     bytes.isEmpty() ||
@@ -551,7 +309,8 @@ fun ChatScreen(
 
         if (bitmap != null) {
             try {
-                val output = java.io.ByteArrayOutputStream()
+                val output =
+                    java.io.ByteArrayOutputStream()
 
                 bitmap.compress(
                     Bitmap.CompressFormat.JPEG,
@@ -573,9 +332,96 @@ fun ChatScreen(
         }
     }
 
-    // SEND IMAGE USING GEMINI AI SERVICE
+    // SEND TEXT THROUGH NORMAL GEMINI API
+
+    fun sendTextMessage() {
+
+        val userText = message.trim()
+
+        if (userText.isBlank() || isSending) {
+            return
+        }
+
+        messages.add(
+            ChatMessage(userText, true)
+        )
+
+        val answerIndex = messages.size
+
+        messages.add(
+            ChatMessage("", false)
+        )
+
+        saveChatHistory(
+            context,
+            selectedPersona,
+            messages
+        )
+
+        message = ""
+        isSending = true
+
+        imageJob = scope.launch {
+            try {
+
+                AIService.streamReply(
+                    context = context,
+                    message = userText,
+                    persona = selectedPersona,
+                    onCallCreated = { call ->
+                        activeImageCall.set(call)
+                    }
+                ).collect { chunk ->
+
+                    if (answerIndex in messages.indices) {
+
+                        val old = messages[answerIndex]
+
+                        messages[answerIndex] = old.copy(
+                            text = old.text + chunk
+                        )
+                    }
+                }
+
+                saveChatHistory(
+                    context,
+                    selectedPersona,
+                    messages
+                )
+
+            } catch (error: CancellationException) {
+                throw error
+
+            } catch (error: Exception) {
+
+                if (answerIndex in messages.indices) {
+
+                    val old = messages[answerIndex]
+
+                    messages[answerIndex] = old.copy(
+                        text = "Error: ${error.message ?: "Request failed"}"
+                    )
+                }
+
+                saveChatHistory(
+                    context,
+                    selectedPersona,
+                    messages
+                )
+
+            } finally {
+
+                activeImageCall.set(null)
+                isSending = false
+                imageJob = null
+            }
+        }
+    }
+
+    // SEND IMAGE USING NORMAL GEMINI API
 
     fun sendImageMessage() {
+
         val userText = message.trim()
         val imageBytes = selectedImageBytes ?: return
         val imageMime = selectedImageMime
@@ -583,6 +429,7 @@ fun ChatScreen(
         if (isSending) return
 
         val displayText = buildString {
+
             if (userText.isNotBlank()) {
                 append(userText)
             }
@@ -613,10 +460,12 @@ fun ChatScreen(
         message = ""
         selectedImageBytes = null
         selectedImageBitmap = null
+
         isSending = true
 
         imageJob = scope.launch {
             try {
+
                 AIService.streamReply(
                     context = context,
                     message = userText,
@@ -629,6 +478,7 @@ fun ChatScreen(
                 ).collect { chunk ->
 
                     if (answerIndex in messages.indices) {
+
                         val old = messages[answerIndex]
 
                         messages[answerIndex] = old.copy(
@@ -647,7 +497,9 @@ fun ChatScreen(
                 throw error
 
             } catch (error: Exception) {
+
                 if (answerIndex in messages.indices) {
+
                     val old = messages[answerIndex]
 
                     messages[answerIndex] = old.copy(
@@ -662,6 +514,7 @@ fun ChatScreen(
                 )
 
             } finally {
+
                 activeImageCall.set(null)
                 isSending = false
                 imageJob = null
@@ -669,14 +522,33 @@ fun ChatScreen(
         }
     }
 
-    // SEND BUTTON ACTION
+    // SEND MESSAGE
 
     fun sendMessage() {
+
         if (selectedImageBytes != null) {
             sendImageMessage()
         } else {
-            sendLiveMessage()
+            sendTextMessage()
         }
+    }
+
+    // STOP GENERATION
+
+    fun stopGeneration() {
+
+        activeImageCall.getAndSet(null)?.cancel()
+
+        imageJob?.cancel()
+        imageJob = null
+
+        isSending = false
+
+        saveChatHistory(
+            context,
+            selectedPersona,
+            messages
+        )
     }
 
     // MAIN SCREEN
@@ -699,6 +571,7 @@ fun ChatScreen(
                     vertical = 15.dp
                 )
         ) {
+
             Text(
                 text = "${selectedPersona.name} CHAT",
                 color = ChatGold,
@@ -707,20 +580,17 @@ fun ChatScreen(
                 letterSpacing = 2.sp
             )
 
-            Spacer(modifier = Modifier.height(5.dp))
+            Spacer(
+                modifier = Modifier.height(5.dp)
+            )
 
             Text(
-                text = when {
-                    isListening -> "Listening..."
-                    isSending -> "${selectedPersona.name} is responding..."
-                    isLiveConnected -> "Live connection ready"
-                    else -> "Connecting to Gemini Live..."
-                },
-                color = if (isListening) {
-                    Color(0xFFFF7777)
+                text = if (isSending) {
+                    "${selectedPersona.name} is responding..."
                 } else {
-                    themeColor
+                    "Gemini AI • Normal API"
                 },
+                color = themeColor,
                 fontSize = 12.sp
             )
         }
@@ -747,12 +617,14 @@ fun ChatScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+
             items(messages) { chatMessage ->
 
                 AnimatedVisibility(
                     visible = true,
                     enter = fadeIn()
                 ) {
+
                     ChatBubble(
                         text = chatMessage.text,
                         isUser = chatMessage.isUser,
@@ -771,6 +643,7 @@ fun ChatScreen(
         AnimatedVisibility(
             visible = selectedImageBitmap != null
         ) {
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -783,7 +656,9 @@ fun ChatScreen(
                     .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+
                 selectedImageBitmap?.let { bitmap ->
+
                     Image(
                         bitmap = bitmap.asImageBitmap(),
                         contentDescription = "Selected image",
@@ -793,11 +668,14 @@ fun ChatScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(
+                    modifier = Modifier.width(12.dp)
+                )
 
                 Column(
                     modifier = Modifier.weight(1f)
                 ) {
+
                     Text(
                         "Image attached",
                         color = Color.White,
@@ -818,6 +696,7 @@ fun ChatScreen(
                         selectedImageBitmap = null
                     }
                 ) {
+
                     Text(
                         "Remove",
                         color = Color(0xFFFF6B6B)
@@ -842,11 +721,12 @@ fun ChatScreen(
             // ATTACHMENT MENU
 
             Box {
+
                 FilledTonalButton(
                     onClick = {
                         attachmentMenuExpanded = true
                     },
-                    enabled = !isSending && !isListening,
+                    enabled = !isSending,
                     modifier = Modifier.size(46.dp),
                     shape = CircleShape,
                     contentPadding = PaddingValues(0.dp),
@@ -855,6 +735,7 @@ fun ChatScreen(
                         contentColor = themeColor
                     )
                 ) {
+
                     Text(
                         "+",
                         fontSize = 27.sp
@@ -868,6 +749,7 @@ fun ChatScreen(
                     },
                     modifier = Modifier.background(ChatCard)
                 ) {
+
                     DropdownMenuItem(
                         text = {
                             Text(
@@ -914,6 +796,7 @@ fun ChatScreen(
                     ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+
                 BasicTextField(
                     value = message,
                     onValueChange = {
@@ -930,8 +813,11 @@ fun ChatScreen(
                     cursorBrush = SolidColor(themeColor),
                     maxLines = 5,
                     decorationBox = { innerTextField ->
+
                         Box {
+
                             if (message.isEmpty()) {
+
                                 Text(
                                     "Message...",
                                     color = Color.Gray,
@@ -942,31 +828,6 @@ fun ChatScreen(
                             innerTextField()
                         }
                     }
-                )
-            }
-
-            // MICROPHONE BUTTON
-
-            FilledTonalButton(
-                onClick = {
-                    toggleLiveMicrophone()
-                },
-                enabled = !isSending || isListening,
-                modifier = Modifier.size(46.dp),
-                shape = CircleShape,
-                contentPadding = PaddingValues(0.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = if (isListening) {
-                        Color(0xFFFF5555)
-                    } else {
-                        ChatCard
-                    },
-                    contentColor = Color.White
-                )
-            ) {
-                Text(
-                    if (isListening) "■" else "🎙",
-                    fontSize = 19.sp
                 )
             }
 
@@ -1001,6 +862,7 @@ fun ChatScreen(
                     )
                 )
             ) {
+
                 Text(
                     text = if (isSending) "■" else "➤",
                     fontSize = if (isSending) 21.sp else 23.sp,
@@ -1021,6 +883,7 @@ private fun ChatBubble(
     personaName: String,
     isStreaming: Boolean = false
 ) {
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) {
@@ -1029,6 +892,7 @@ private fun ChatBubble(
             Arrangement.Start
         }
     ) {
+
         Column(
             modifier = Modifier.widthIn(max = 300.dp),
             horizontalAlignment = if (isUser) {
@@ -1037,6 +901,7 @@ private fun ChatBubble(
                 Alignment.Start
             }
         ) {
+
             Text(
                 text = if (isUser) "YOU" else personaName,
                 color = if (isUser) {
@@ -1078,10 +943,12 @@ private fun ChatBubble(
                     )
                 )
             ) {
+
                 Row(
                     modifier = Modifier.padding(14.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
+
                     Text(
                         text = if (text.isEmpty() && isStreaming) {
                             "..."
@@ -1091,10 +958,14 @@ private fun ChatBubble(
                         color = Color.White,
                         fontSize = 14.sp,
                         lineHeight = 21.sp,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.weight(
+                            1f,
+                            fill = false
+                        )
                     )
 
                     if (isStreaming && text.isNotEmpty()) {
+
                         Text(
                             " ▍",
                             color = themeColor,
