@@ -4,9 +4,13 @@ package com.ultone.assistant.screens
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,10 +25,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ultone.assistant.R
 import com.ultone.assistant.theme.AppColors
+import com.ultone.assistant.voice.WhisperModelManager
+import kotlinx.coroutines.launch
 
 private const val MODEL_PREFS = "ultron_model_files"
 
@@ -73,11 +80,7 @@ private fun saveModelFile(
 
     val fileName = getFileName(context, uri)
 
-    if (!fileName.contains(
-            expectedName,
-            ignoreCase = true
-        )
-    ) {
+    if (!fileName.contains(expectedName, ignoreCase = true)) {
         return "Wrong file selected"
     }
 
@@ -87,7 +90,6 @@ private fun saveModelFile(
             Intent.FLAG_GRANT_READ_URI_PERMISSION
         )
     } catch (_: Exception) {
-        // Some file providers do not support persistent permission.
     }
 
     context.getSharedPreferences(
@@ -106,6 +108,7 @@ fun GeminiApiSetupScreen(
 ) {
     val context = LocalContext.current
     val gold = Color(0xFFD9AE50)
+    val scope = rememberCoroutineScope()
 
     var apiKey by remember {
         mutableStateOf("")
@@ -126,19 +129,30 @@ fun GeminiApiSetupScreen(
         )
     }
 
-    var whisperStatus by remember {
-        mutableStateOf(
-            if (getModelUri(context, "whisper") != null)
-                "Ready" else "Not Added"
-        )
-    }
-
     var kokoroStatus by remember {
         mutableStateOf(
             if (getModelUri(context, "kokoro") != null)
                 "Ready" else "Not Added"
         )
     }
+
+    var whisperStatus by remember {
+        mutableStateOf("Not Downloaded")
+    }
+
+    var whisperProgress by remember {
+        mutableIntStateOf(0)
+    }
+
+    var whisperBusy by remember {
+        mutableStateOf(false)
+    }
+
+    val mainHandler = remember {
+        Handler(Looper.getMainLooper())
+    }
+
+    // GEMMA FILE PICKER
 
     val gemmaPicker =
         rememberLauncherForActivityResult(
@@ -154,19 +168,7 @@ fun GeminiApiSetupScreen(
             }
         }
 
-    val whisperPicker =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.OpenDocument()
-        ) { uri ->
-            if (uri != null) {
-                whisperStatus = saveModelFile(
-                    context,
-                    uri,
-                    "whisper",
-                    "ggml-small-q8_0.bin"
-                )
-            }
-        }
+    // KOKORO FILE PICKER
 
     val kokoroPicker =
         rememberLauncherForActivityResult(
@@ -182,6 +184,72 @@ fun GeminiApiSetupScreen(
             }
         }
 
+    // AUTOMATIC LOAD IF MODEL ALREADY EXISTS
+
+    LaunchedEffect(Unit) {
+        if (WhisperModelManager.isModelDownloaded(context)) {
+            whisperStatus = "Loading..."
+
+            val loaded = WhisperModelManager.loadModel(context)
+
+            whisperStatus = if (loaded) {
+                "READY"
+            } else {
+                "Load Failed"
+            }
+        }
+    }
+
+    // DOWNLOAD AND LOAD WHISPER
+
+    fun downloadWhisper() {
+        if (whisperBusy) return
+
+        scope.launch {
+            whisperBusy = true
+            whisperProgress = 0
+            whisperStatus = "Downloading..."
+
+            try {
+                val downloaded =
+                    WhisperModelManager.downloadModel(
+                        context
+                    ) { progress ->
+                        mainHandler.post {
+                            whisperProgress = progress
+                        }
+                    }
+
+                if (downloaded) {
+                    whisperStatus = "Verifying..."
+
+                    whisperProgress = 100
+
+                    whisperStatus = "Loading..."
+
+                    val loaded =
+                        WhisperModelManager.loadModel(context)
+
+                    whisperStatus = if (loaded) {
+                        "READY"
+                    } else {
+                        "Load Failed"
+                    }
+
+                } else {
+                    whisperStatus = "Download Failed"
+                }
+
+            } catch (error: Exception) {
+                whisperStatus = "Download Failed"
+                errorMessage =
+                    error.message ?: "Whisper download failed"
+            } finally {
+                whisperBusy = false
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -194,9 +262,8 @@ fun GeminiApiSetupScreen(
 
         // LOGO
 
-        androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.res
-                .painterResource(R.drawable.app_logo),
+        Image(
+            painter = painterResource(R.drawable.app_logo),
             contentDescription = "Ultron x Luna Logo",
             modifier = Modifier.size(110.dp)
         )
@@ -383,7 +450,7 @@ fun GeminiApiSetupScreen(
         Spacer(Modifier.height(6.dp))
 
         Text(
-            "Apne phone se downloaded model files select karo.",
+            "Download ya select karke apne offline models ready karo.",
             color = AppColors.TextSecondary,
             fontSize = 11.sp,
             modifier = Modifier.fillMaxWidth()
@@ -395,7 +462,9 @@ fun GeminiApiSetupScreen(
             title = "Gemma 4 E2B",
             description = "Offline AI Brain",
             status = gemmaStatus,
-            onAdd = {
+            buttonText = if (gemmaStatus == "Ready")
+                "CHANGE MODEL FILE" else "ADD MODEL  +",
+            onClick = {
                 gemmaPicker.launch(arrayOf("*/*"))
             },
             gold = gold
@@ -403,15 +472,118 @@ fun GeminiApiSetupScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        ModelCard(
-            title = "Whisper Small Q8_0",
-            description = "Speech to Text (STT)",
-            status = whisperStatus,
-            onAdd = {
-                whisperPicker.launch(arrayOf("*/*"))
-            },
-            gold = gold
-        )
+        // WHISPER DOWNLOAD CARD
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = Color(0xFF151C29),
+            shape = RoundedCornerShape(15.dp),
+            border = BorderStroke(
+                1.dp,
+                Color(0xFF30394A)
+            )
+        ) {
+            Column(
+                modifier = Modifier.padding(15.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            "Whisper Small Q8_0",
+                            color = AppColors.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Spacer(Modifier.height(4.dp))
+
+                        Text(
+                            "Speech to Text (STT)",
+                            color = AppColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+
+                    Text(
+                        whisperStatus,
+                        color = when (whisperStatus) {
+                            "READY" -> Color(0xFF69D69A)
+                            "Load Failed",
+                            "Download Failed" -> Color(0xFFFF7777)
+                            else -> gold
+                        },
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                if (whisperBusy || whisperStatus == "Loading...") {
+                    LinearProgressIndicator(
+                        progress = {
+                            whisperProgress / 100f
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = gold,
+                        trackColor = Color(0xFF30394A)
+                    )
+
+                    Spacer(Modifier.height(6.dp))
+
+                    Text(
+                        if (whisperStatus == "Downloading...")
+                            "Downloading: $whisperProgress%"
+                        else
+                            whisperStatus,
+                        color = AppColors.TextSecondary,
+                        fontSize = 11.sp
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                Button(
+                    onClick = {
+                        downloadWhisper()
+                    },
+                    enabled = !whisperBusy &&
+                        whisperStatus != "Loading...",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(45.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = gold,
+                        disabledContainerColor = Color(0xFF454545)
+                    )
+                ) {
+                    Text(
+                        when {
+                            whisperBusy -> "PLEASE WAIT..."
+                            whisperStatus == "READY" -> "MODEL READY  ✓"
+                            else -> "DOWNLOAD WHISPER MODEL"
+                        },
+                        color = Color(0xFF10131B),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp
+                    )
+                }
+
+                Spacer(Modifier.height(7.dp))
+
+                Text(
+                    "Approx. 264 MB. Download ke baad SHA-256 verification aur automatic loading hogi.",
+                    color = AppColors.TextSecondary,
+                    fontSize = 10.sp,
+                    lineHeight = 16.sp
+                )
+            }
+        }
 
         Spacer(Modifier.height(12.dp))
 
@@ -419,7 +591,9 @@ fun GeminiApiSetupScreen(
             title = "Kokoro TTS",
             description = "ULTRON & LUNA Voice Engine",
             status = kokoroStatus,
-            onAdd = {
+            buttonText = if (kokoroStatus == "Ready")
+                "CHANGE MODEL FILE" else "ADD MODEL  +",
+            onClick = {
                 kokoroPicker.launch(arrayOf("*/*"))
             },
             gold = gold
@@ -428,10 +602,11 @@ fun GeminiApiSetupScreen(
         Spacer(Modifier.height(12.dp))
 
         Text(
-            "Note: Model select karne par uski file location save hogi. AI runtime integration alag se complete karni hogi.",
+            "Whisper model app ke internal storage mein save hoga. Ek baar download hone ke baad dobara download karne ki zaroorat nahi hogi.",
             color = AppColors.TextSecondary,
             fontSize = 10.sp,
-            lineHeight = 16.sp
+            lineHeight = 16.sp,
+            modifier = Modifier.fillMaxWidth()
         )
 
         Spacer(Modifier.height(24.dp))
@@ -496,14 +671,15 @@ private fun ModelCard(
     title: String,
     description: String,
     status: String,
-    onAdd: () -> Unit,
+    buttonText: String,
+    onClick: () -> Unit,
     gold: Color
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = Color(0xFF151C29),
         shape = RoundedCornerShape(15.dp),
-        border = androidx.compose.foundation.BorderStroke(
+        border = BorderStroke(
             1.dp,
             Color(0xFF30394A)
         )
@@ -549,7 +725,7 @@ private fun ModelCard(
             Spacer(Modifier.height(12.dp))
 
             OutlinedButton(
-                onClick = onAdd,
+                onClick = onClick,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(43.dp),
@@ -559,10 +735,7 @@ private fun ModelCard(
                 )
             ) {
                 Text(
-                    if (status == "Ready")
-                        "CHANGE MODEL FILE"
-                    else
-                        "ADD MODEL  +",
+                    buttonText,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp
                 )
