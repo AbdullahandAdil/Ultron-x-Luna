@@ -448,7 +448,10 @@ fun PermissionsSetupScreen(
             "🤖", "Default Assistant",
             "Ultron x Luna ko phone ka default assistant banane ke liye.",
             assistant, "Set Default Assistant",
-            Build.VERSION.SDK_INT < 29
+            Build.VERSION.SDK_INT < 29,
+            helperContent = {
+                DefaultAssistantManualSteps()
+            }
         ) {
             if (Build.VERSION.SDK_INT >= 29) {
                 try {
@@ -729,6 +732,7 @@ private fun PermissionCard(
     notRequired: Boolean = false,
     alwaysClickable: Boolean = false,
     statusText: String? = null,
+    helperContent: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
     Surface(
@@ -811,6 +815,62 @@ private fun PermissionCard(
                     fontSize = 12.sp
                 )
             }
+
+            if (helperContent != null) {
+                Spacer(Modifier.height(12.dp))
+                helperContent()
+            }
         }
+    }
+}
+
+@Composable
+private fun DefaultAssistantManualSteps() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Color(0xFF202B3D),
+                RoundedCornerShape(12.dp)
+            )
+            .padding(12.dp)
+    ) {
+        Text(
+            "Agar upar wala button Settings nahi kholta, to manually ye steps follow karein:",
+            color = AppColors.TextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = 18.sp
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        val steps = listOf(
+            "1. Phone ki Settings kholo.",
+            "2. Apps par tap karo.",
+            "3. Default apps kholo.",
+            "4. Digital assistant app select karo.",
+            "5. Default digital assistant app par tap karo.",
+            "6. Ultron x Luna select karo."
+        )
+
+        steps.forEach { step ->
+            Text(
+                step,
+                color = AppColors.TextSecondary,
+                fontSize = 11.sp,
+                lineHeight = 19.sp,
+                modifier = Modifier.padding(vertical = 2.dp)
+            )
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        Text(
+            "Note: Realme UI version ke hisaab se menu ka naam thoda alag ho sakta hai. Aapke phone mein Ultron x Luna select dikh raha ho, to ye setup pehle se complete hai.",
+            color = Color(0xFFD9AE50),
+            fontSize = 10.sp,
+            lineHeight = 16.sp
+        )
     }
 }
