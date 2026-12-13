@@ -14,11 +14,11 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -37,6 +38,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ultone.assistant.R
 import com.ultone.assistant.theme.AppColors
 
 private const val MEDIA_PREFS = "ultron_media_settings"
@@ -261,15 +263,14 @@ fun PermissionsSetupScreen(
             .padding(top = 30.dp, bottom = 25.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            modifier = Modifier
-                .size(62.dp)
-                .background(Color(0xFF1D2432), CircleShape)
-                .border(1.dp, gold.copy(alpha = 0.6f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("♛", color = gold, fontSize = 34.sp)
-        }
+
+        // ORIGINAL APP LOGO
+
+        Image(
+            painter = painterResource(id = R.drawable.app_logo),
+            contentDescription = "Ultron x Luna Logo",
+            modifier = Modifier.size(100.dp)
+        )
 
         Spacer(Modifier.height(20.dp))
 
