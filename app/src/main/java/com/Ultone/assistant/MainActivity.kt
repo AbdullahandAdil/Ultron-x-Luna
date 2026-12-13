@@ -13,21 +13,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.ultone.assistant.components.AppHeader
 import com.ultone.assistant.components.BottomNavigationBar
 import com.ultone.assistant.data.AIProvider
 import com.ultone.assistant.data.AIProviderPreferences
@@ -90,8 +84,7 @@ class MainActivity : ComponentActivity() {
 fun UltronLunaApp(
     startOnAssistant: Boolean = false
 ) {
-
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
 
     var currentPage by remember {
         mutableStateOf(
@@ -126,7 +119,7 @@ fun UltronLunaApp(
         mutableStateOf("Standby")
     }
 
-    // ASSISTANT GESTURE: OPEN HOME SCREEN
+    // ASSISTANT GESTURE
 
     LaunchedEffect(startOnAssistant) {
         if (
@@ -140,6 +133,9 @@ fun UltronLunaApp(
     // NAVIGATION
 
     fun navigate(page: AppPage) {
+        if (page == AppPage.SETTINGS) {
+            previousPage = currentPage
+        }
         currentPage = page
     }
 
@@ -150,7 +146,7 @@ fun UltronLunaApp(
         currentPage = AppPage.SETTINGS
     }
 
-    // PERSONA UPDATE
+    // PERSONA
 
     fun updatePersona(persona: Persona) {
         selectedPersona = persona
@@ -160,7 +156,6 @@ fun UltronLunaApp(
     // VOICE COMMAND HANDLER
 
     val voiceCommandHandler = remember {
-
         VoiceCommandHandler(
             onNavigate = { page ->
                 navigate(page)
@@ -171,10 +166,9 @@ fun UltronLunaApp(
         )
     }
 
-    // VOICE ASSISTANT CONTROLLER
+    // VOICE CONTROLLER
 
     val voiceController = remember(selectedPersona) {
-
         VoiceAssistantController(
             context = context,
             persona = selectedPersona,
@@ -193,10 +187,7 @@ fun UltronLunaApp(
         )
     }
 
-    // DESTROY OLD CONTROLLER WHEN REPLACED
-
     DisposableEffect(voiceController) {
-
         onDispose {
             voiceController.destroy()
         }
@@ -208,7 +199,6 @@ fun UltronLunaApp(
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.RequestPermission()
         ) { granted ->
-
             if (granted) {
                 voiceController.start()
             } else {
@@ -216,28 +206,21 @@ fun UltronLunaApp(
             }
         }
 
-    // START / STOP VOICE
+    // VOICE CONTROL
 
     fun toggleVoice() {
-
         if (voiceController.isRunning()) {
-
             voiceController.stop()
             voiceStatus = "Standby"
-
         } else {
-
             val permissionGranted =
                 context.checkSelfPermission(
                     Manifest.permission.RECORD_AUDIO
                 ) == PackageManager.PERMISSION_GRANTED
 
             if (permissionGranted) {
-
                 voiceController.start()
-
             } else {
-
                 microphonePermissionLauncher.launch(
                     Manifest.permission.RECORD_AUDIO
                 )
@@ -245,16 +228,13 @@ fun UltronLunaApp(
         }
     }
 
-    // SPLASH -> NEXT SCREEN
+    // SPLASH NAVIGATION
 
     LaunchedEffect(currentPage) {
-
         if (currentPage == AppPage.SPLASH) {
-
             delay(2500)
 
             currentPage = when {
-
                 AppPreferences.isSetupComplete(context) -> {
                     AppPage.HOME
                 }
@@ -278,7 +258,7 @@ fun UltronLunaApp(
         }
     }
 
-    // SETTINGS BACK
+    // BACK HANDLING
 
     BackHandler(
         enabled = currentPage == AppPage.SETTINGS
@@ -299,23 +279,16 @@ fun UltronLunaApp(
 
         when (page) {
 
-            // SPLASH
-
             AppPage.SPLASH -> {
                 SplashScreen()
             }
 
-            // GEMINI API SETUP
-
             AppPage.GEMINI_API_SETUP -> {
-
                 GeminiApiSetupScreen(
                     onContinue = { apiKey ->
-
                         val cleanApiKey = apiKey.trim()
 
                         if (cleanApiKey.isNotEmpty()) {
-
                             SecureApiKeyStorage.saveGeminiApiKey(
                                 context,
                                 cleanApiKey
@@ -337,13 +310,9 @@ fun UltronLunaApp(
                 )
             }
 
-            // PERMISSIONS
-
             AppPage.PERMISSIONS -> {
-
                 PermissionsSetupScreen(
                     onContinue = {
-
                         AppPreferences.setPermissionsComplete(
                             context,
                             true
@@ -354,10 +323,7 @@ fun UltronLunaApp(
                 )
             }
 
-            // CUSTOMIZE
-
             AppPage.CUSTOMIZE -> {
-
                 CustomizeScreen(
                     selectedPersona = selectedPersona,
                     userName = userName,
@@ -371,7 +337,6 @@ fun UltronLunaApp(
                     },
 
                     onSave = {
-
                         AppPreferences.saveUserName(
                             context,
                             userName
@@ -401,10 +366,7 @@ fun UltronLunaApp(
                 )
             }
 
-            // HOME
-
             AppPage.HOME -> {
-
                 HomeScreen(
                     selectedPersona = selectedPersona,
                     userName = userName,
@@ -426,17 +388,13 @@ fun UltronLunaApp(
                 )
             }
 
-            // CHAT
-
             AppPage.CHAT -> {
-
                 PageWithNavigation(
                     selectedPage = AppPage.CHAT,
                     onNavigate = { navigate(it) },
                     onSettingsClick = { openSettings() },
                     onVoiceClick = { toggleVoice() }
                 ) {
-
                     ChatScreen(
                         selectedPersona = selectedPersona,
                         userName = userName
@@ -444,115 +402,59 @@ fun UltronLunaApp(
                 }
             }
 
-            // AGENTS
-
             AppPage.AGENTS -> {
-
                 PageWithNavigation(
                     selectedPage = AppPage.AGENTS,
                     onNavigate = { navigate(it) },
                     onSettingsClick = { openSettings() },
                     onVoiceClick = { toggleVoice() }
                 ) {
-
                     AgentsScreen()
                 }
             }
 
-            // HISTORY
-
             AppPage.HISTORY -> {
-
                 PageWithNavigation(
                     selectedPage = AppPage.HISTORY,
                     onNavigate = { navigate(it) },
                     onSettingsClick = { openSettings() },
                     onVoiceClick = { toggleVoice() }
                 ) {
-
                     HistoryScreen()
                 }
             }
 
-            // ABOUT
-
             AppPage.ABOUT -> {
-
                 PageWithNavigation(
                     selectedPage = AppPage.ABOUT,
                     onNavigate = { navigate(it) },
                     onSettingsClick = { openSettings() },
                     onVoiceClick = { toggleVoice() }
                 ) {
-
                     AboutScreen()
                 }
             }
 
-            // SETTINGS
-
             AppPage.SETTINGS -> {
-
-                SettingsScreen(
-                    selectedPersona = selectedPersona,
-                    onPersonaChanged = {
-                        updatePersona(it)
-                    }
-                )
+                PageWithNavigation(
+                    selectedPage = AppPage.SETTINGS,
+                    onNavigate = { navigate(it) },
+                    onSettingsClick = { openSettings() },
+                    onVoiceClick = { toggleVoice() }
+                ) {
+                    SettingsScreen(
+                        selectedPersona = selectedPersona,
+                        onPersonaChanged = {
+                            updatePersona(it)
+                        }
+                    )
+                }
             }
         }
     }
 }
 
-// COMMON APP HEADER
-
-@Composable
-fun AppHeader(
-    onSettingsClick: () -> Unit
-) {
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(58.dp)
-            .background(Color(0xFF080B14))
-            .padding(horizontal = 20.dp),
-        contentAlignment = Alignment.Center
-    ) {
-
-        Text(
-            text = "☰",
-            color = Color.White,
-            fontSize = 29.sp,
-            modifier = Modifier.align(Alignment.CenterStart)
-        )
-
-        Image(
-            painter = painterResource(
-                id = R.drawable.app_logo
-            ),
-            contentDescription = "Ultron x Luna Logo",
-            modifier = Modifier
-                .align(Alignment.Center)
-                .size(45.dp),
-            contentScale = ContentScale.Fit
-        )
-
-        IconButton(
-            onClick = onSettingsClick,
-            modifier = Modifier.align(Alignment.CenterEnd)
-        ) {
-
-            Text(
-                text = "⚙",
-                color = Color.White,
-                fontSize = 27.sp
-            )
-        }
-    }
-}
-
-// COMMON PAGE LAYOUT
+// COMMON PAGE LAYOUT WITH FIXED HEADER
 
 @Composable
 fun PageWithNavigation(
@@ -562,14 +464,16 @@ fun PageWithNavigation(
     onVoiceClick: () -> Unit = {},
     content: @Composable () -> Unit
 ) {
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF080B14))
     ) {
 
+        // FIXED SHARED HEADER
+
         AppHeader(
+            onNavigate = onNavigate,
             onSettingsClick = onSettingsClick
         )
 
@@ -580,6 +484,8 @@ fun PageWithNavigation(
                 .height(1.dp)
                 .background(Color(0xFF263448))
         )
+
+        // ONLY THIS AREA SCROLLS
 
         Box(
             modifier = Modifier
