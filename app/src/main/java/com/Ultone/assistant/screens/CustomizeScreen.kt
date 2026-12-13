@@ -97,7 +97,7 @@ fun CustomizeScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
 
-        // CUSTOMIZE HEADER: ONLY LARGE LOGO
+        // CUSTOMIZE HEADER: LOGO + APP TITLE
 
         Box(
             modifier = Modifier
@@ -108,11 +108,22 @@ fun CustomizeScreen(
             Image(
                 painter = painterResource(R.drawable.app_logo),
                 contentDescription = "Ultron x Luna Logo",
-                modifier = Modifier.size(120.dp)
+                modifier = Modifier
+                    .size(120.dp)
+                    .align(Alignment.Center)
             )
         }
 
-        Spacer(modifier = Modifier.height(28.dp))
+        Text(
+            text = "PERSONAL AI ASSISTANT",
+            color = Gold,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 2.sp,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
 
         // MAIN HEADING
 
