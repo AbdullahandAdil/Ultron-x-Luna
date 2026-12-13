@@ -28,51 +28,33 @@ fun AppHeader(
     onNavigate: (AppPage) -> Unit,
     onSettingsClick: () -> Unit
 ) {
-    var menuExpanded by remember {
-        mutableStateOf(false)
-    }
+    var menuExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(HeaderBackground)
     ) {
-
-        // MAIN HEADER
-
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(110.dp)
+                .height(96.dp)
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center
         ) {
-
-            // LEFT MENU
-
-            Box(
-                modifier = Modifier.align(Alignment.CenterStart)
-            ) {
-                IconButton(
-                    onClick = {
-                        menuExpanded = true
-                    }
-                ) {
+            Box(Modifier.align(Alignment.CenterStart)) {
+                IconButton(onClick = { menuExpanded = true }) {
                     Text(
-                        text = "☰",
+                        "☰",
                         color = Color.White,
-                        fontSize = 34.sp
+                        fontSize = 28.sp
                     )
                 }
 
                 DropdownMenu(
                     expanded = menuExpanded,
-                    onDismissRequest = {
-                        menuExpanded = false
-                    },
-                    modifier = Modifier.background(
-                        Color(0xFF111C2C)
-                    )
+                    onDismissRequest = { menuExpanded = false },
+                    modifier = Modifier.background(Color(0xFF111C2C))
                 ) {
                     val menuItems = listOf(
                         "Home" to AppPage.HOME,
@@ -87,7 +69,7 @@ fun AppHeader(
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    text = item.first,
+                                    item.first,
                                     color = Color.White,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium
@@ -102,33 +84,26 @@ fun AppHeader(
                 }
             }
 
-            // CENTER CROWN LOGO
-
+            // Crown logo: size unchanged
             Image(
-                painter = painterResource(
-                    id = R.drawable.app_logo
-                ),
+                painter = painterResource(id = R.drawable.app_logo),
                 contentDescription = "Ultron x Luna Logo",
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(96.dp)
             )
 
-            // RIGHT SETTINGS
-
             IconButton(
                 onClick = onSettingsClick,
                 modifier = Modifier.align(Alignment.CenterEnd)
             ) {
                 Text(
-                    text = "⚙",
+                    "⚙",
                     color = HeaderGold,
-                    fontSize = 36.sp
+                    fontSize = 30.sp
                 )
             }
         }
-
-        // HEADER BOTTOM LINE
 
         Box(
             modifier = Modifier
