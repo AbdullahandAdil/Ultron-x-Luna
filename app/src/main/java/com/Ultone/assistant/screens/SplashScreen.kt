@@ -80,7 +80,7 @@ fun SplashScreen() {
                     id = R.drawable.app_logo
                 ),
                 contentDescription = "Ultron x Luna Crown Logo",
-                modifier = Modifier.size(170.dp),
+                modifier = Modifier.size(155.dp),
                 contentScale = ContentScale.Fit
             )
 
