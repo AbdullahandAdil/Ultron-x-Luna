@@ -7,14 +7,12 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,7 +26,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +40,7 @@ import coil.decode.GifDecoder
 import com.ultone.assistant.AppPage
 import com.ultone.assistant.R
 import com.ultone.assistant.data.Persona
+import com.ultone.assistant.components.AppHeader
 import com.ultone.assistant.components.BottomNavigationBar
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
@@ -153,51 +151,11 @@ fun HomeScreen(
             .background(HomeBackground)
     ) {
 
-        // HEADER
+        // SHARED HEADER
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .padding(horizontal = 20.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "☰",
-                color = Color.White,
-                fontSize = 29.sp,
-                modifier = Modifier.align(Alignment.CenterStart)
-            )
-
-            Image(
-                painter = painterResource(
-                    id = R.drawable.app_logo
-                ),
-                contentDescription = "Ultron x Luna Logo",
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(64.dp),
-                contentScale = ContentScale.Fit
-            )
-
-            IconButton(
-                onClick = onSettingsClick,
-                modifier = Modifier.align(Alignment.CenterEnd)
-            ) {
-                Text(
-                    text = "⚙",
-                    color = Color.White,
-                    fontSize = 27.sp
-                )
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-                .height(1.dp)
-                .background(Color(0xFF263448))
+        AppHeader(
+            onNavigate = onNavigate,
+            onSettingsClick = onSettingsClick
         )
 
         // MAIN CONTENT
