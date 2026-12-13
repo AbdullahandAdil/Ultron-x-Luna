@@ -44,15 +44,12 @@ fun SplashScreen() {
         mutableStateOf(false)
     }
 
-    // Pehle 1 second splash
-    // Phir loading animation
     LaunchedEffect(Unit) {
         delay(1000)
         showLoading = true
         delay(1500)
     }
 
-    // Logo aur text smoothly upar move honge
     val brandOffset by animateDpAsState(
         targetValue = if (showLoading) (-55).dp else 0.dp,
         animationSpec = tween(
@@ -69,7 +66,6 @@ fun SplashScreen() {
         contentAlignment = Alignment.Center
     ) {
 
-        // LOGO + TEXT
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.offset(y = brandOffset)
@@ -85,7 +81,7 @@ fun SplashScreen() {
             )
 
             Spacer(
-                modifier = Modifier.height(20/.dp)
+                modifier = Modifier.height(20.dp)
             )
 
             Text(
@@ -110,7 +106,6 @@ fun SplashScreen() {
             )
         }
 
-        // LOADING
         AnimatedVisibility(
             visible = showLoading,
             modifier = Modifier
