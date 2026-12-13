@@ -33,6 +33,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,7 +63,6 @@ fun HomeScreen(
     isVoiceRunning: Boolean = false,
     voiceStatus: String = "Standby"
 ) {
-
     val context = LocalContext.current
 
     val themeColor = when (selectedPersona) {
@@ -158,11 +158,10 @@ fun HomeScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp)
+                .height(64.dp)
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center
         ) {
-
             Text(
                 text = "☰",
                 color = Color.White,
@@ -177,7 +176,7 @@ fun HomeScreen(
                 contentDescription = "Ultron x Luna Logo",
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .size(45.dp),
+                    .size(64.dp),
                 contentScale = ContentScale.Fit
             )
 
@@ -241,7 +240,8 @@ fun HomeScreen(
                         }
                     },
                     fontSize = 19.sp,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -250,10 +250,9 @@ fun HomeScreen(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.39f),
+                    .weight(0.40f),
                 contentAlignment = Alignment.Center
             ) {
-
                 val characterSize = (maxHeight * 0.92f)
                     .coerceAtMost(235.dp)
 
@@ -289,74 +288,53 @@ fun HomeScreen(
                         contentDescription = "${selectedPersona.name} character",
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(CircleShape)
+                            .clip(CircleShape),
+                        contentScale = ContentScale.Crop
                     )
                 }
             }
 
-            // CHARACTER NAME AND VOICE STATUS
+            // CHARACTER NAME AND ACTIVATION TEXT
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.13f),
+                    .weight(0.12f),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-
                 Text(
                     text = selectedPersona.name,
                     color = HomeGold,
-                    fontSize = 24.sp,
+                    fontSize = 25.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 3.sp
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(5.dp))
 
                 Text(
-                    text = voiceStatus,
-                    color = if (isVoiceRunning) themeColor else Color.LightGray,
-                    fontSize = 12.sp
-                )
-            }
-
-            // VOICE CONTROL
-
-            Box(
-                modifier = Modifier
-                    .padding(bottom = 8.dp)
-                    .size(54.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isVoiceRunning) themeColor.copy(alpha = 0.22f)
-                        else HomeCard
-                    )
-                    .border(
-                        width = 1.5.dp,
-                        color = themeColor,
-                        shape = CircleShape
-                    )
-                    .clickable {
-                        onVoiceClick()
+                    text = if (isVoiceRunning) {
+                        voiceStatus
+                    } else {
+                        "Say ${selectedPersona.name} to activate"
                     },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (isVoiceRunning) "■" else "🎙",
-                    color = themeColor,
-                    fontSize = 23.sp
+                    color = if (isVoiceRunning) themeColor else Color.LightGray,
+                    fontSize = 12.sp,
+                    maxLines = 1
                 )
             }
 
-            // FOUR INFORMATION CONTAINERS
+            // INFORMATION CARDS
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.40f),
+                    .weight(0.405f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+
+                // DATE + WEATHER
 
                 Row(
                     modifier = Modifier
@@ -364,7 +342,6 @@ fun HomeScreen(
                         .weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-
                     HomeInfoCard(
                         modifier = Modifier.weight(1f),
                         title = "DATE",
@@ -384,17 +361,22 @@ fun HomeScreen(
                     )
                 }
 
+                // STATUS + WORLD MAP
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-
                     HomeInfoCard(
                         modifier = Modifier.weight(1f),
                         title = "STATUS",
-                        value = if (isVoiceRunning) "Listening" else "Standby",
+                        value = if (isVoiceRunning) {
+                            "Listening"
+                        } else {
+                            "Standby"
+                        },
                         secondTitle = "BATTERY",
                         secondValue = "$batteryLevel%",
                         themeColor = themeColor
@@ -409,18 +391,18 @@ fun HomeScreen(
                             .padding(9.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-
                         Text(
                             text = "WORLD MAP",
                             color = themeColor,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp,
+                            maxLines = 1,
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = TextAlign.Center
                         )
 
-                        Spacer(modifier = Modifier.height(7.dp))
+                        Spacer(modifier = Modifier.height(5.dp))
 
                         HolographicWorldMap(
                             modifier = Modifier
@@ -434,6 +416,9 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(5.dp))
         }
+
+        // BOTTOM NAVIGATION
+        // Bottom Speak button is intentionally retained.
 
         BottomNavigationBar(
             selectedPage = AppPage.HOME,
@@ -454,7 +439,6 @@ private fun HomeInfoCard(
     secondValue: String,
     themeColor: Color
 ) {
-
     Column(
         modifier = modifier
             .fillMaxHeight()
@@ -462,12 +446,11 @@ private fun HomeInfoCard(
             .background(HomeCard)
             .padding(
                 horizontal = 7.dp,
-                vertical = 9.dp
+                vertical = 6.dp
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly
     ) {
-
         Text(
             text = title,
             color = themeColor,
@@ -480,10 +463,12 @@ private fun HomeInfoCard(
         Text(
             text = value,
             color = Color.White,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
-            maxLines = 2
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
 
         Box(
@@ -505,10 +490,12 @@ private fun HomeInfoCard(
         Text(
             text = secondValue,
             color = Color.White,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
-            maxLines = 2
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -516,9 +503,7 @@ private fun HomeInfoCard(
 // PHONE BATTERY
 
 private fun readBattery(context: Context): Int {
-
     return try {
-
         val batteryManager = context.getSystemService(
             Context.BATTERY_SERVICE
         ) as BatteryManager
@@ -530,7 +515,6 @@ private fun readBattery(context: Context): Int {
         if (level in 0..100) {
             level
         } else {
-
             val intent = context.registerReceiver(
                 null,
                 IntentFilter(Intent.ACTION_BATTERY_CHANGED)
@@ -552,7 +536,6 @@ private fun readBattery(context: Context): Int {
                 0
             }
         }
-
     } catch (e: Exception) {
         0
     }
@@ -565,7 +548,6 @@ private fun HolographicWorldMap(
     modifier: Modifier = Modifier,
     themeColor: Color
 ) {
-
     val transition = rememberInfiniteTransition(
         label = "worldMapAnimation"
     )
@@ -585,14 +567,12 @@ private fun HolographicWorldMap(
             .clip(RoundedCornerShape(12.dp))
             .background(Color(0xFF0A1728))
     ) {
-
         val w = size.width
         val h = size.height
 
         // MAP GRID
 
         for (i in 1..4) {
-
             val y = h * i / 5f
 
             drawLine(
@@ -604,7 +584,6 @@ private fun HolographicWorldMap(
         }
 
         for (i in 1..7) {
-
             val x = w * i / 8f
 
             drawLine(
@@ -656,11 +635,8 @@ private fun HolographicWorldMap(
         )
 
         continents.forEach { points ->
-
             val path = Path().apply {
-
                 points.forEachIndexed { index, point ->
-
                     val x = point.first * w
                     val y = point.second * h
 
@@ -670,7 +646,6 @@ private fun HolographicWorldMap(
                         lineTo(x, y)
                     }
                 }
-
                 close()
             }
 
@@ -692,7 +667,6 @@ private fun HolographicWorldMap(
         )
 
         points.forEach { point ->
-
             val center = Offset(
                 point.first * w,
                 point.second * h
