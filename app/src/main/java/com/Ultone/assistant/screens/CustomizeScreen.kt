@@ -102,13 +102,13 @@ fun CustomizeScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(110.dp),
+                .height(130.dp),
             contentAlignment = Alignment.Center
         ) {
             Image(
                 painter = painterResource(R.drawable.app_logo),
                 contentDescription = "Ultron x Luna Logo",
-                modifier = Modifier.size(96.dp)
+                modifier = Modifier.size(120.dp)
             )
         }
 
