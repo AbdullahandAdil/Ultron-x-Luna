@@ -19,7 +19,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -98,55 +97,20 @@ fun CustomizeScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
 
-        // HEADER
+        // CUSTOMIZE HEADER: ONLY LARGE LOGO
 
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .height(110.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Text(
-                    text = "☰",
-                    color = Color.White,
-                    fontSize = 27.sp
-                )
-            }
-
             Image(
                 painter = painterResource(R.drawable.app_logo),
-                contentDescription = "App Logo",
-                modifier = Modifier.size(48.dp)
+                contentDescription = "Ultron x Luna Logo",
+                modifier = Modifier.size(96.dp)
             )
-
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                IconButton(onClick = onSettingsClick) {
-                    Text(
-                        text = "⚙",
-                        color = Gold,
-                        fontSize = 28.sp
-                    )
-                }
-            }
         }
-
-        Spacer(modifier = Modifier.height(5.dp))
-
-        Text(
-            text = "PERSONAL AI ASSISTANT",
-            color = Gold,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 2.5.sp,
-            textAlign = TextAlign.Center
-        )
 
         Spacer(modifier = Modifier.height(28.dp))
 
@@ -409,8 +373,6 @@ private fun PersonaChoiceCard(
         )
 
         Spacer(modifier = Modifier.height(7.dp))
-
-        // TWO-LINE SUBTITLE TO PREVENT CLIPPING
 
         Text(
             text = subtitle,
