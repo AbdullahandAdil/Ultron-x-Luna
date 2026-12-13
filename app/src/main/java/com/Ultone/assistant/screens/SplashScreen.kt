@@ -85,13 +85,13 @@ fun SplashScreen() {
             )
 
             Spacer(
-                modifier = Modifier.height(25.dp)
+                modifier = Modifier.height(20/.dp)
             )
 
             Text(
                 text = "ULTRON X LUNA",
                 color = Color(0xFFD9AE50),
-                fontSize = 27.sp,
+                fontSize = 30.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.sp,
                 textAlign = TextAlign.Center
@@ -104,7 +104,7 @@ fun SplashScreen() {
             Text(
                 text = "PERSONAL AI ASSISTANT",
                 color = Color(0xFFB8B8B8),
-                fontSize = 12.sp,
+                fontSize = 15.sp,
                 letterSpacing = 3.sp,
                 textAlign = TextAlign.Center
             )
