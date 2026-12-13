@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ultone.assistant.data.AppPreferences
 import com.ultone.assistant.data.Persona
+import com.ultone.assistant.voice.WhisperNative
 
 private val SettingsGold = Color(0xFFD9AE50)
 private val SettingsDark = Color(0xFF080B14)
@@ -57,6 +58,14 @@ fun SettingsScreen(
         mutableStateOf(
             AppPreferences.getRomanticNickname(context, selectedPersona)
         )
+    }
+
+    var whisperResult by remember {
+        mutableStateOf("Native engine abhi test nahi hua.")
+    }
+
+    var whisperTesting by remember {
+        mutableStateOf(false)
     }
 
     val languages = listOf("Auto", "English", "Hindi", "Urdu", "Arabic")
@@ -446,6 +455,55 @@ fun SettingsScreen(
                 "Sensitive Actions",
                 "Important actions will require your confirmation"
             )
+        }
+
+        // WHISPER ENGINE TEST
+
+        SettingsHeading("SPEECH RECOGNITION")
+
+        SettingsCard(
+            title = "Whisper Native Engine",
+            description = "Stage 1: Check whether the Whisper native library works on this phone."
+        ) {
+
+            Text(
+                text = whisperResult,
+                color = when {
+                    whisperResult.startsWith("PASS") ->
+                        Color(0xFF54D68B)
+
+                    whisperResult.startsWith("FAIL") ->
+                        Color(0xFFFF7070)
+
+                    else ->
+                        SettingsMuted
+                },
+                fontSize = 12.sp
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Button(
+                onClick = {
+                    whisperTesting = true
+                    whisperResult = WhisperNative.testEngine()
+                    whisperTesting = false
+                },
+                enabled = !whisperTesting,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SettingsGold,
+                    contentColor = SettingsDark
+                )
+            ) {
+                Text(
+                    text = if (whisperTesting)
+                        "TESTING..."
+                    else
+                        "TEST NATIVE ENGINE",
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
 
         // ABOUT
