@@ -99,7 +99,7 @@ fun UltronLunaApp(
                 startOnAssistant &&
                 AppPreferences.isSetupComplete(context)
             ) {
-                AppPage.CHAT
+                AppPage.HOME
             } else {
                 AppPage.SPLASH
             }
@@ -126,13 +126,14 @@ fun UltronLunaApp(
         mutableStateOf("Standby")
     }
 
-    // Handle Assistant launch while app is already open.
+    // ASSISTANT GESTURE: OPEN HOME SCREEN
+
     LaunchedEffect(startOnAssistant) {
         if (
             startOnAssistant &&
             AppPreferences.isSetupComplete(context)
         ) {
-            currentPage = AppPage.CHAT
+            currentPage = AppPage.HOME
         }
     }
 
