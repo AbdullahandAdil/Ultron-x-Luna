@@ -38,8 +38,8 @@ fun AppHeader(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
-                .padding(horizontal = 15.dp),
+                .height(56.dp)
+                .padding(horizontal = 13.dp),
             contentAlignment = Alignment.Center
         ) {
             Box(Modifier.align(Alignment.CenterStart)) {
@@ -47,7 +47,7 @@ fun AppHeader(
                     Text(
                         "☰",
                         color = Color.White,
-                        fontSize = 23.sp
+                        fontSize = 22.sp
                     )
                 }
 
@@ -90,7 +90,7 @@ fun AppHeader(
                 contentDescription = "Ultron x Luna Logo",
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .size(64.dp)
+                    .size(50.dp)
             )
 
             IconButton(
@@ -100,7 +100,7 @@ fun AppHeader(
                 Text(
                     "⚙",
                     color = HeaderGold,
-                    fontSize = 23.sp
+                    fontSize = 22.sp
                 )
             }
         }
