@@ -32,7 +32,8 @@ private val SettingsPurple = Color(0xFFBD65FF)
 @Composable
 fun SettingsScreen(
     selectedPersona: Persona,
-    onPersonaChanged: (Persona) -> Unit
+    onPersonaChanged: (Persona) -> Unit,
+    onOfflineModelsClick: () -> Unit
 ) {
     val context = LocalContext.current
 
@@ -124,7 +125,6 @@ fun SettingsScreen(
             title = "Active Assistant",
             description = "Choose which assistant you want to use"
         ) {
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -170,7 +170,6 @@ fun SettingsScreen(
             title = "${selectedPersona.name} Personality Mode",
             description = "Choose how your assistant should behave"
         ) {
-
             Box {
                 OutlinedButton(
                     onClick = { modeExpanded = true },
@@ -179,10 +178,7 @@ fun SettingsScreen(
                         contentColor = SettingsGold
                     )
                 ) {
-                    Text(
-                        text = "$personalityMode     ▼",
-                        fontSize = 13.sp
-                    )
+                    Text("$personalityMode     ▼", fontSize = 13.sp)
                 }
 
                 DropdownMenu(
@@ -230,7 +226,6 @@ fun SettingsScreen(
             )
 
             if (personalityMode == romanticMode) {
-
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
@@ -250,10 +245,7 @@ fun SettingsScreen(
                             contentColor = SettingsGold
                         )
                     ) {
-                        Text(
-                            text = "$romanticNickname     ▼",
-                            fontSize = 13.sp
-                        )
+                        Text("$romanticNickname     ▼", fontSize = 13.sp)
                     }
 
                     DropdownMenu(
@@ -317,7 +309,6 @@ fun SettingsScreen(
             title = "Voice Assistant",
             description = "Enable or disable voice interaction"
         ) {
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -354,7 +345,6 @@ fun SettingsScreen(
             title = "App Language",
             description = "Select your preferred language"
         ) {
-
             Box {
                 OutlinedButton(
                     onClick = { languageExpanded = true },
@@ -403,7 +393,6 @@ fun SettingsScreen(
             title = "Dark Theme",
             description = "Futuristic dark interface with gold accents"
         ) {
-
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -433,7 +422,6 @@ fun SettingsScreen(
             title = "Your Privacy",
             description = "You stay in control of your assistant"
         ) {
-
             SettingsInfoRow(
                 "●",
                 "Permission Control",
@@ -465,18 +453,14 @@ fun SettingsScreen(
             title = "Whisper Native Engine",
             description = "Stage 1: Check whether the Whisper native library works on this phone."
         ) {
-
             Text(
                 text = whisperResult,
                 color = when {
                     whisperResult.startsWith("PASS") ->
                         Color(0xFF54D68B)
-
                     whisperResult.startsWith("FAIL") ->
                         Color(0xFFFF7070)
-
-                    else ->
-                        SettingsMuted
+                    else -> SettingsMuted
                 },
                 fontSize = 12.sp
             )
@@ -506,6 +490,51 @@ fun SettingsScreen(
             }
         }
 
+        // OFFLINE AI MODELS
+
+        SettingsHeading("OFFLINE AI MODELS")
+
+        SettingsCard(
+            title = "Offline Model Manager",
+            description = "Download and manage Whisper, Gemma and Kokoro models on your phone."
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Whisper • Gemma • Kokoro",
+                        color = SettingsGold,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Spacer(modifier = Modifier.height(5.dp))
+
+                    Text(
+                        text = "Manage offline AI model downloads",
+                        color = SettingsMuted,
+                        fontSize = 11.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Button(
+                    onClick = onOfflineModelsClick,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SettingsGold,
+                        contentColor = SettingsDark
+                    )
+                ) {
+                    Text("OPEN")
+                }
+            }
+        }
+
         // ABOUT
 
         SettingsHeading("ABOUT")
@@ -514,7 +543,6 @@ fun SettingsScreen(
             title = "ULTRON x LUNA",
             description = "Your personal AI assistant"
         ) {
-
             SettingsInfoRow("V", "Version", "1.0.0")
 
             Spacer(modifier = Modifier.height(10.dp))
