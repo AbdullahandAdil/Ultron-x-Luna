@@ -46,7 +46,8 @@ enum class AppPage {
     AGENTS,
     HISTORY,
     ABOUT,
-    SETTINGS
+    SETTINGS,
+    OFFLINE_MODELS
 }
 
 class MainActivity : ComponentActivity() {
@@ -151,9 +152,13 @@ fun UltronLunaApp(
     // NAVIGATION
 
     fun navigate(page: AppPage) {
-        if (page == AppPage.SETTINGS) {
+        if (
+            page == AppPage.SETTINGS ||
+            page == AppPage.OFFLINE_MODELS
+        ) {
             previousPage = currentPage
         }
+
         currentPage = page
     }
 
@@ -279,9 +284,14 @@ fun UltronLunaApp(
     // BACK HANDLING
 
     BackHandler(
-        enabled = currentPage == AppPage.SETTINGS
+        enabled = currentPage == AppPage.SETTINGS ||
+            currentPage == AppPage.OFFLINE_MODELS
     ) {
-        currentPage = previousPage
+        currentPage = if (currentPage == AppPage.OFFLINE_MODELS) {
+            AppPage.SETTINGS
+        } else {
+            previousPage
+        }
     }
 
     // SCREEN TRANSITIONS
@@ -464,6 +474,21 @@ fun UltronLunaApp(
                         selectedPersona = selectedPersona,
                         onPersonaChanged = {
                             updatePersona(it)
+                        }
+                    )
+                }
+            }
+
+            AppPage.OFFLINE_MODELS -> {
+                PageWithNavigation(
+                    selectedPage = AppPage.SETTINGS,
+                    onNavigate = { navigate(it) },
+                    onSettingsClick = { openSettings() },
+                    onVoiceClick = { toggleVoice() }
+                ) {
+                    OfflineModelsScreen(
+                        onBack = {
+                            currentPage = AppPage.SETTINGS
                         }
                     )
                 }
