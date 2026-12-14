@@ -474,6 +474,9 @@ fun UltronLunaApp(
                         selectedPersona = selectedPersona,
                         onPersonaChanged = {
                             updatePersona(it)
+                        },
+                        onOfflineModelsClick = {
+                            navigate(AppPage.OFFLINE_MODELS)
                         }
                     )
                 }
