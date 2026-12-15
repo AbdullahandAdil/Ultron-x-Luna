@@ -14,7 +14,7 @@ android {
 
     defaultConfig {
         applicationId = "com.ultone.assistant"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
@@ -26,7 +26,9 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"
-                arguments += listOf("-DANDROID_STL=c++_shared")
+                arguments += listOf(
+                    "-DANDROID_STL=c++_shared"
+                )
             }
         }
     }
@@ -56,23 +58,52 @@ kotlin {
 }
 
 dependencies {
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 
+    // Java compatibility
+    coreLibraryDesugaring(
+        "com.android.tools:desugar_jdk_libs:2.1.4"
+    )
+
+    // Android
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation(
+        "androidx.lifecycle:lifecycle-runtime-compose:2.8.7"
+    )
 
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    // Jetpack Compose
+    implementation(
+        platform("androidx.compose:compose-bom:2024.12.01")
+    )
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
 
+    // Images
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
 
+    // Network
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
-    debugImplementation("androidx.compose.ui:ui-tooling")
+    // Coroutines
+    implementation(
+        "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1"
+    )
+
+    // Gemma Offline AI - LiteRT-LM
+    implementation(
+        "com.google.ai.edge.litertlm:litertlm-android:0.18.1"
+    )
+
+    // Kokoro Text-to-Speech - MediaPipe
+    implementation(
+        "com.google.mediapipe:tasks-audio:latest.release"
+    )
+
+    // Debug
+    debugImplementation(
+        "androidx.compose.ui:ui-tooling"
+    )
 }
