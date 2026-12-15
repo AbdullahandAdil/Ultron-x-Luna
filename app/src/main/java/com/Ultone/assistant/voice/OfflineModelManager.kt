@@ -12,13 +12,18 @@ object OfflineModelManager {
     // MODEL FILE NAMES
     // =====================================
 
-    private const val GEMMA_NAME =
+    const val GEMMA_NAME =
         "gemma-4-E2B-it.litertlm"
 
-    private const val KOKORO_MODEL_NAME =
+    const val KOKORO_NAME =
+        "kokoro_int8_gpu_fp16.litertlm"
+
+    // Legacy ONNX files are not used by
+    // the selected LiteRT-LM integration.
+    private const val LEGACY_KOKORO_ONNX =
         "kokoro-v1.0.int8.onnx"
 
-    private const val KOKORO_VOICE_NAME =
+    private const val LEGACY_KOKORO_VOICES =
         "voices-v1.0.bin"
 
     // =====================================
@@ -28,11 +33,8 @@ object OfflineModelManager {
     private const val GEMMA_MIN_SIZE =
         2_000_000_000L
 
-    private const val KOKORO_MODEL_MIN_SIZE =
-        90_000_000L
-
-    private const val KOKORO_VOICE_MIN_SIZE =
-        20_000_000L
+    private const val KOKORO_MIN_SIZE =
+        250_000_000L
 
     // =====================================
     // DIRECTORIES
@@ -79,66 +81,6 @@ object OfflineModelManager {
             file.extension == "litertlm"
     }
 
-    // =====================================
-    // KOKORO MODEL FILE
-    // =====================================
-
-    fun getKokoroModelFile(
-        context: Context
-    ): File {
-
-        return File(
-            getDirectory(context, "kokoro"),
-            KOKORO_MODEL_NAME
-        )
-    }
-
-    // =====================================
-    // KOKORO VOICE FILE
-    // =====================================
-
-    fun getKokoroVoiceFile(
-        context: Context
-    ): File {
-
-        return File(
-            getDirectory(context, "kokoro"),
-            KOKORO_VOICE_NAME
-        )
-    }
-
-    // =====================================
-    // KOKORO VALIDATION
-    // =====================================
-
-    fun isKokoroDownloaded(
-        context: Context
-    ): Boolean {
-
-        val model = getKokoroModelFile(context)
-        val voices = getKokoroVoiceFile(context)
-
-        val modelValid =
-            model.exists() &&
-            model.isFile &&
-            model.length() >=
-                KOKORO_MODEL_MIN_SIZE &&
-            model.extension == "onnx"
-
-        val voicesValid =
-            voices.exists() &&
-            voices.isFile &&
-            voices.length() >=
-                KOKORO_VOICE_MIN_SIZE &&
-            voices.extension == "bin"
-
-        return modelValid && voicesValid
-    }
-
-    // =====================================
-    // MODEL STATUS
-    // =====================================
-
     fun getGemmaStatus(
         context: Context
     ): String {
@@ -150,6 +92,32 @@ object OfflineModelManager {
         }
     }
 
+    // =====================================
+    // KOKORO LITERT-LM FILE
+    // =====================================
+
+    fun getKokoroModelFile(
+        context: Context
+    ): File {
+
+        return File(
+            getDirectory(context, "kokoro"),
+            KOKORO_NAME
+        )
+    }
+
+    fun isKokoroDownloaded(
+        context: Context
+    ): Boolean {
+
+        val file = getKokoroModelFile(context)
+
+        return file.exists() &&
+            file.isFile &&
+            file.length() >= KOKORO_MIN_SIZE &&
+            file.extension == "litertlm"
+    }
+
     fun getKokoroStatus(
         context: Context
     ): String {
@@ -157,27 +125,42 @@ object OfflineModelManager {
         return if (isKokoroDownloaded(context)) {
             "IMPORTED - ENGINE PENDING"
         } else {
-            "FILES MISSING"
+            "NOT IMPORTED"
         }
     }
 
     // =====================================
-    // GEMMA IMPORTED FILE CHECK
+    // LEGACY ONNX FILE ACCESS
+    // =====================================
+
+    fun getKokoroVoiceFile(
+        context: Context
+    ): File {
+
+        return File(
+            getDirectory(context, "kokoro"),
+            LEGACY_KOKORO_VOICES
+        )
+    }
+
+    fun getLegacyKokoroOnnxFile(
+        context: Context
+    ): File {
+
+        return File(
+            getDirectory(context, "kokoro"),
+            LEGACY_KOKORO_ONNX
+        )
+    }
+
+    // =====================================
+    // GEMMA IMPORT CHECK
     // =====================================
 
     suspend fun downloadGemma(
         context: Context,
         onProgress: (Int) -> Unit = {}
     ): Boolean = withContext(Dispatchers.IO) {
-
-        /*
-         * Gemma file is imported through
-         * ModelFileImporter.
-         *
-         * Old GGUF downloader has been
-         * intentionally removed because
-         * our selected model is LiteRT-LM.
-         */
 
         val ready = isGemmaDownloaded(context)
 
@@ -189,20 +172,13 @@ object OfflineModelManager {
     }
 
     // =====================================
-    // KOKORO IMPORTED FILE CHECK
+    // KOKORO IMPORT CHECK
     // =====================================
 
     suspend fun downloadKokoro(
         context: Context,
         onProgress: (Int) -> Unit = {}
     ): Boolean = withContext(Dispatchers.IO) {
-
-        /*
-         * Kokoro ONNX and voice files are
-         * imported through ModelFileImporter.
-         *
-         * Old FP16 downloader is removed.
-         */
 
         val ready = isKokoroDownloaded(context)
 
@@ -214,7 +190,7 @@ object OfflineModelManager {
     }
 
     // =====================================
-    // FILE INFORMATION
+    // MODEL INFORMATION
     // =====================================
 
     fun getModelInformation(
@@ -223,25 +199,29 @@ object OfflineModelManager {
 
         val gemma = getGemmaFile(context)
         val kokoro = getKokoroModelFile(context)
-        val voices = getKokoroVoiceFile(context)
+
+        val legacyOnnx =
+            getLegacyKokoroOnnxFile(context)
+
+        val legacyVoices =
+            getKokoroVoiceFile(context)
 
         return mapOf(
             "gemma_exists" to gemma.exists(),
             "gemma_size" to gemma.length(),
+            "gemma_ready" to isGemmaDownloaded(context),
 
             "kokoro_exists" to kokoro.exists(),
             "kokoro_size" to kokoro.length(),
+            "kokoro_ready" to isKokoroDownloaded(context),
 
-            "voices_exists" to voices.exists(),
-            "voices_size" to voices.length(),
-
-            "gemma_ready" to isGemmaDownloaded(context),
-            "kokoro_ready" to isKokoroDownloaded(context)
+            "legacy_onnx_exists" to legacyOnnx.exists(),
+            "legacy_voices_exists" to legacyVoices.exists()
         )
     }
 
     // =====================================
-    // DELETE MODEL FILES
+    // DELETE GEMMA
     // =====================================
 
     fun deleteGemma(
@@ -250,26 +230,32 @@ object OfflineModelManager {
 
         val file = getGemmaFile(context)
 
-        return if (file.exists()) {
-            file.delete()
-        } else {
-            true
-        }
+        return !file.exists() || file.delete()
     }
+
+    // =====================================
+    // DELETE KOKORO
+    // =====================================
 
     fun deleteKokoro(
         context: Context
     ): Boolean {
 
         val model = getKokoroModelFile(context)
+        val onnx = getLegacyKokoroOnnxFile(context)
         val voices = getKokoroVoiceFile(context)
 
         val modelDeleted =
             !model.exists() || model.delete()
 
+        val onnxDeleted =
+            !onnx.exists() || onnx.delete()
+
         val voicesDeleted =
             !voices.exists() || voices.delete()
 
-        return modelDeleted && voicesDeleted
+        return modelDeleted &&
+            onnxDeleted &&
+            voicesDeleted
     }
 }
