@@ -38,45 +38,24 @@ fun GeminiApiSetupScreen(
 ) {
     val context = LocalContext.current
     val gold = Color(0xFFD9AE50)
+    val gemmaAccent = Color(0xFF35C9E8)
+    val kokoroAccent = Color(0xFFB58AFF)
     val scope = rememberCoroutineScope()
 
     var apiKey by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
 
-    var gemmaStatus by remember {
-        mutableStateOf("NOT IMPORTED")
-    }
+    var gemmaStatus by remember { mutableStateOf("NOT IMPORTED") }
+    var kokoroStatus by remember { mutableStateOf("NOT IMPORTED") }
+    var whisperStatus by remember { mutableStateOf("NOT DOWNLOADED") }
 
-    var kokoroStatus by remember {
-        mutableStateOf("NOT IMPORTED")
-    }
+    var whisperProgress by remember { mutableIntStateOf(0) }
+    var whisperBusy by remember { mutableStateOf(false) }
+    var importBusy by remember { mutableStateOf(false) }
 
-    var whisperStatus by remember {
-        mutableStateOf("NOT DOWNLOADED")
-    }
-
-    var whisperProgress by remember {
-        mutableIntStateOf(0)
-    }
-
-    var whisperBusy by remember {
-        mutableStateOf(false)
-    }
-
-    var importBusy by remember {
-        mutableStateOf(false)
-    }
-
-    var gemmaFileCount by remember {
-        mutableIntStateOf(0)
-    }
-
-    var kokoroFileCount by remember {
-        mutableIntStateOf(0)
-    }
-
-    // GEMMA MULTI-FILE PICKER
+    var gemmaFileCount by remember { mutableIntStateOf(0) }
+    var kokoroFileCount by remember { mutableIntStateOf(0) }
 
     val gemmaPicker =
         rememberLauncherForActivityResult(
@@ -87,30 +66,22 @@ fun GeminiApiSetupScreen(
                     importBusy = true
                     gemmaStatus = "IMPORTING..."
 
-                    val result =
-                        ModelFileImporter.importFiles(
-                            context,
-                            "gemma",
-                            uris
-                        )
+                    val result = ModelFileImporter.importFiles(
+                        context, "gemma", uris
+                    )
 
                     gemmaStatus = if (result.success) {
                         gemmaFileCount = result.importedFiles.size
                         "IMPORTED - ENGINE PENDING"
                     } else {
-                        result.message
-                    }
-
-                    if (!result.success) {
                         errorMessage = result.message
+                        "IMPORT FAILED"
                     }
 
                     importBusy = false
                 }
             }
         }
-
-    // KOKORO MULTI-FILE PICKER
 
     val kokoroPicker =
         rememberLauncherForActivityResult(
@@ -121,56 +92,41 @@ fun GeminiApiSetupScreen(
                     importBusy = true
                     kokoroStatus = "IMPORTING..."
 
-                    val result =
-                        ModelFileImporter.importFiles(
-                            context,
-                            "kokoro",
-                            uris
-                        )
+                    val result = ModelFileImporter.importFiles(
+                        context, "kokoro", uris
+                    )
 
                     kokoroStatus = if (result.success) {
                         kokoroFileCount = result.importedFiles.size
                         "IMPORTED - ENGINE PENDING"
                     } else {
-                        result.message
-                    }
-
-                    if (!result.success) {
                         errorMessage = result.message
+                        "IMPORT FAILED"
                     }
 
                     importBusy = false
                 }
             }
         }
-
-    // WHISPER SINGLE-FILE PICKER
 
     val whisperPicker =
         rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocument()
         ) { uri: Uri? ->
-
             if (uri != null) {
                 scope.launch {
                     importBusy = true
                     whisperStatus = "IMPORTING..."
 
-                    val result =
-                        ModelFileImporter.importFiles(
-                            context,
-                            "whisper",
-                            listOf(uri)
-                        )
+                    val result = ModelFileImporter.importFiles(
+                        context, "whisper", listOf(uri)
+                    )
 
                     whisperStatus = if (result.success) {
                         "READY"
                     } else {
-                        result.message
-                    }
-
-                    if (!result.success) {
                         errorMessage = result.message
+                        "IMPORT FAILED"
                     }
 
                     importBusy = false
@@ -178,21 +134,12 @@ fun GeminiApiSetupScreen(
             }
         }
 
-    // CHECK EXISTING IMPORTS
-
     LaunchedEffect(Unit) {
-
         val gemmaFiles =
-            ModelFileImporter.getImportedFiles(
-                context,
-                "gemma"
-            )
+            ModelFileImporter.getImportedFiles(context, "gemma")
 
         val kokoroFiles =
-            ModelFileImporter.getImportedFiles(
-                context,
-                "kokoro"
-            )
+            ModelFileImporter.getImportedFiles(context, "kokoro")
 
         gemmaFileCount = gemmaFiles.size
         kokoroFileCount = kokoroFiles.size
@@ -208,18 +155,11 @@ fun GeminiApiSetupScreen(
         if (WhisperModelManager.isModelDownloaded(context)) {
             whisperStatus = "VERIFYING..."
 
-            val loaded =
+            whisperStatus = if (
                 WhisperModelManager.loadModel(context)
-
-            whisperStatus = if (loaded) {
-                "READY"
-            } else {
-                "VERIFICATION FAILED"
-            }
+            ) "READY" else "VERIFICATION FAILED"
         }
     }
-
-    // WHISPER DOWNLOAD
 
     fun downloadWhisper() {
         if (whisperBusy || importBusy) return
@@ -240,18 +180,15 @@ fun GeminiApiSetupScreen(
                     whisperStatus = "VERIFYING..."
                     whisperProgress = 100
 
-                    val loaded =
-                        WhisperModelManager.loadModel(context)
-
-                    whisperStatus = if (loaded) {
-                        "READY"
-                    } else {
-                        "LOAD FAILED"
-                    }
+                    whisperStatus =
+                        if (WhisperModelManager.loadModel(context)) {
+                            "READY"
+                        } else {
+                            "LOAD FAILED"
+                        }
                 } else {
                     whisperStatus = "DOWNLOAD FAILED"
                 }
-
             } catch (error: Exception) {
                 whisperStatus = "DOWNLOAD FAILED"
                 errorMessage =
@@ -318,9 +255,7 @@ fun GeminiApiSetupScreen(
                 errorMessage = ""
             },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = {
-                Text("Enter your Gemini API key")
-            },
+            placeholder = { Text("Enter your Gemini API key") },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             visualTransformation = if (showKey) {
@@ -329,11 +264,7 @@ fun GeminiApiSetupScreen(
                 PasswordVisualTransformation()
             },
             trailingIcon = {
-                TextButton(
-                    onClick = {
-                        showKey = !showKey
-                    }
-                ) {
+                TextButton(onClick = { showKey = !showKey }) {
                     Text(
                         if (showKey) "Hide" else "Show",
                         color = gold
@@ -392,18 +323,23 @@ fun GeminiApiSetupScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(18.dp))
+
+        // GEMMA CARD
 
         ModelCard(
             title = "Gemma 4 E2B",
-            description = "Offline AI Brain - multiple files supported",
+            subtitle = "OFFLINE INTELLIGENCE",
+            description = "Ultron x Luna ka local AI brain. Internet ke bina text understanding aur response ke liye.",
+            symbol = "✦",
+            accent = gemmaAccent,
             status = gemmaStatus,
             detail = if (gemmaFileCount > 0) {
                 "$gemmaFileCount file(s) imported"
             } else {
-                "Existing model files select karo"
+                "Apni Gemma model files select karo"
             },
-            gold = gold,
+            feature = "LOCAL AI BRAIN",
             downloadAction = {
                 openDownloadPage(
                     context,
@@ -416,18 +352,23 @@ fun GeminiApiSetupScreen(
             enabled = !importBusy && !whisperBusy
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(16.dp))
+
+        // KOKORO CARD
 
         ModelCard(
             title = "Kokoro TTS",
-            description = "ULTRON & LUNA Voice Engine - multiple files supported",
+            subtitle = "VOICE GENERATION SYSTEM",
+            description = "ULTRON aur LUNA ke liye natural AI voice generation engine.",
+            symbol = "♫",
+            accent = kokoroAccent,
             status = kokoroStatus,
             detail = if (kokoroFileCount > 0) {
                 "$kokoroFileCount file(s) imported"
             } else {
-                "Model aur required voice files select karo"
+                "Kokoro model aur required voice files select karo"
             },
-            gold = gold,
+            feature = "AI VOICE ENGINE",
             downloadAction = {
                 openDownloadPage(
                     context,
@@ -440,33 +381,24 @@ fun GeminiApiSetupScreen(
             enabled = !importBusy && !whisperBusy
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(16.dp))
 
         // WHISPER CARD
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = Color(0xFF151C29),
-            shape = RoundedCornerShape(15.dp),
-            border = BorderStroke(
-                1.dp,
-                Color(0xFF30394A)
-            )
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, Color(0xFF30394A))
         ) {
-            Column(
-                modifier = Modifier.padding(15.dp)
-            ) {
+            Column(Modifier.padding(16.dp)) {
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f)
-                    ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
                         Text(
                             "Whisper Small Q8_0",
                             color = AppColors.TextPrimary,
-                            fontSize = 14.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
                         )
 
@@ -477,25 +409,14 @@ fun GeminiApiSetupScreen(
                         )
                     }
 
-                    Text(
-                        whisperStatus,
-                        color = if (whisperStatus == "READY") {
-                            Color(0xFF69D69A)
-                        } else {
-                            gold
-                        },
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    StatusLabel(whisperStatus, Color(0xFF69D69A))
                 }
 
                 Spacer(Modifier.height(12.dp))
 
                 if (whisperBusy) {
                     LinearProgressIndicator(
-                        progress = {
-                            whisperProgress / 100f
-                        },
+                        progress = { whisperProgress / 100f },
                         modifier = Modifier.fillMaxWidth(),
                         color = gold,
                         trackColor = Color(0xFF30394A)
@@ -511,13 +432,11 @@ fun GeminiApiSetupScreen(
                 Spacer(Modifier.height(10.dp))
 
                 Button(
-                    onClick = {
-                        downloadWhisper()
-                    },
+                    onClick = { downloadWhisper() },
                     enabled = !whisperBusy && !importBusy,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp),
+                        .height(48.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = gold
                     )
@@ -539,7 +458,7 @@ fun GeminiApiSetupScreen(
                     enabled = !whisperBusy && !importBusy,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(48.dp)
                 ) {
                     Text(
                         "IMPORT WHISPER MODEL",
@@ -547,7 +466,7 @@ fun GeminiApiSetupScreen(
                     )
                 }
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
 
                 Text(
                     "Approx. 264 MB. SHA-256 verification aur automatic loading hogi. File name: ggml-small-q8_0.bin",
@@ -590,8 +509,7 @@ fun GeminiApiSetupScreen(
                 } else {
                     try {
                         SecureApiKeyStorage.saveGeminiApiKey(
-                            context,
-                            key
+                            context, key
                         )
                         onContinue(key)
                     } catch (error: Exception) {
@@ -632,10 +550,13 @@ fun GeminiApiSetupScreen(
 @Composable
 private fun ModelCard(
     title: String,
+    subtitle: String,
     description: String,
+    symbol: String,
+    accent: Color,
     status: String,
     detail: String,
-    gold: Color,
+    feature: String,
     downloadAction: () -> Unit,
     importAction: () -> Unit,
     enabled: Boolean
@@ -643,45 +564,104 @@ private fun ModelCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = Color(0xFF151C29),
-        shape = RoundedCornerShape(15.dp),
-        border = BorderStroke(
-            1.dp,
-            Color(0xFF30394A)
-        )
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f))
     ) {
-        Column(
-            modifier = Modifier.padding(15.dp)
-        ) {
+        Column(Modifier.padding(16.dp)) {
 
-            Text(
-                title,
-                color = AppColors.TextPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    modifier = Modifier.size(54.dp),
+                    color = accent.copy(alpha = 0.13f),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        accent.copy(alpha = 0.5f)
+                    )
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            symbol,
+                            color = accent,
+                            fontSize = 29.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
 
-            Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.width(13.dp))
+
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        title,
+                        color = AppColors.TextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(Modifier.height(3.dp))
+
+                    Text(
+                        subtitle,
+                        color = accent,
+                        fontSize = 9.sp,
+                        letterSpacing = 1.2.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(15.dp))
 
             Text(
                 description,
                 color = AppColors.TextSecondary,
-                fontSize = 11.sp
+                fontSize = 12.sp,
+                lineHeight = 19.sp
             )
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(14.dp))
 
-            Text(
-                status,
-                color = if (status.startsWith("IMPORTED")) {
-                    Color(0xFF69D69A)
-                } else {
-                    gold
-                },
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Surface(
+                color = accent.copy(alpha = 0.09f),
+                shape = RoundedCornerShape(9.dp),
+                border = BorderStroke(
+                    1.dp,
+                    accent.copy(alpha = 0.25f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        feature,
+                        color = accent,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
 
-            Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.weight(1f))
+
+                    Text(
+                        status,
+                        color = if (status.startsWith("IMPORTED")) {
+                            Color(0xFF69D69A)
+                        } else {
+                            accent
+                        },
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(9.dp))
 
             Text(
                 detail,
@@ -689,46 +669,66 @@ private fun ModelCard(
                 fontSize = 10.sp
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(15.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Button(
+                onClick = downloadAction,
+                enabled = enabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accent,
+                    disabledContainerColor = accent.copy(alpha = 0.3f)
+                )
             ) {
-                Button(
-                    onClick = downloadAction,
-                    enabled = enabled,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(43.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = gold
-                    )
-                ) {
-                    Text(
-                        "DOWNLOAD",
-                        color = Color(0xFF10131B),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                Text(
+                    "DOWNLOAD MODEL",
+                    color = Color(0xFF10131B),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                )
+            }
 
-                OutlinedButton(
-                    onClick = importAction,
-                    enabled = enabled,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(43.dp)
-                ) {
-                    Text(
-                        "IMPORT FILES",
-                        color = gold,
-                        fontSize = 10.sp
-                    )
-                }
+            Spacer(Modifier.height(8.dp))
+
+            OutlinedButton(
+                onClick = importAction,
+                enabled = enabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, accent)
+            ) {
+                Text(
+                    "IMPORT MODEL FILES",
+                    color = accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
+}
+
+@Composable
+private fun StatusLabel(
+    status: String,
+    accent: Color
+) {
+    Text(
+        status,
+        color = if (status == "READY") {
+            Color(0xFF69D69A)
+        } else {
+            accent
+        },
+        fontSize = 9.sp,
+        fontWeight = FontWeight.Bold
+    )
 }
 
 @Composable
@@ -752,10 +752,7 @@ private fun openDownloadPage(
 ) {
     try {
         context.startActivity(
-            Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse(url)
-            )
+            Intent(Intent.ACTION_VIEW, Uri.parse(url))
         )
     } catch (_: Exception) {
     }
