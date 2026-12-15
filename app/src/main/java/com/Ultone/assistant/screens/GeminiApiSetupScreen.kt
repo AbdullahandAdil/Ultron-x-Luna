@@ -4,9 +4,6 @@ package com.ultone.assistant.screens
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -29,204 +26,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ultone.assistant.R
+import com.ultone.assistant.data.ModelFileImporter
 import com.ultone.assistant.data.SecureApiKeyStorage
 import com.ultone.assistant.theme.AppColors
 import com.ultone.assistant.voice.WhisperModelManager
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
-
-private const val MODEL_PREFS = "ultron_model_files"
-
-private fun modelDirectory(context: Context): File {
-    return File(context.filesDir, "offline_models").apply {
-        if (!exists()) mkdirs()
-    }
-}
-
-private fun savedModelPath(
-    context: Context,
-    key: String
-): String? {
-    val path = context.getSharedPreferences(
-        MODEL_PREFS,
-        Context.MODE_PRIVATE
-    ).getString(key, null) ?: return null
-
-    return if (File(path).exists()) path else null
-}
-
-private fun saveModelPath(
-    context: Context,
-    key: String,
-    path: String
-) {
-    context.getSharedPreferences(
-        MODEL_PREFS,
-        Context.MODE_PRIVATE
-    ).edit()
-        .putString(key, path)
-        .apply()
-}
-
-private fun getDisplayName(
-    context: Context,
-    uri: Uri
-): String {
-    var name = "model_file"
-
-    context.contentResolver.query(
-        uri,
-        arrayOf(OpenableColumns.DISPLAY_NAME),
-        null,
-        null,
-        null
-    )?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val index = cursor.getColumnIndex(
-                OpenableColumns.DISPLAY_NAME
-            )
-
-            if (index >= 0) {
-                name = cursor.getString(index) ?: name
-            }
-        }
-    }
-
-    return File(name).name
-}
-
-private fun openDownloadPage(
-    context: Context,
-    url: String
-) {
-    val intent = Intent(
-        Intent.ACTION_VIEW,
-        Uri.parse(url)
-    )
-
-    try {
-        intent.setPackage("com.android.chrome")
-        context.startActivity(intent)
-    } catch (_: Exception) {
-        try {
-            val fallback = Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse(url)
-            )
-            context.startActivity(fallback)
-        } catch (_: Exception) {
-        }
-    }
-}
-
-private suspend fun importFile(
-    context: Context,
-    uri: Uri,
-    key: String
-): String = withContext(Dispatchers.IO) {
-
-    try {
-        val originalName = getDisplayName(context, uri)
-
-        if (originalName.isBlank()) {
-            return@withContext "Invalid file name"
-        }
-
-        val lowerName = originalName.lowercase()
-
-        val valid = when (key) {
-            "gemma" -> {
-                lowerName.contains("gemma") ||
-                    lowerName.endsWith(".task") ||
-                    lowerName.endsWith(".tflite") ||
-                    lowerName.endsWith(".litertlm") ||
-                    lowerName.endsWith(".safetensors")
-            }
-
-            "kokoro" -> {
-                lowerName.contains("kokoro") ||
-                    lowerName.endsWith(".litertlm")
-            }
-
-            "whisper" -> {
-                lowerName == "ggml-small-q8_0.bin"
-            }
-
-            else -> false
-        }
-
-        if (!valid) {
-            return@withContext "Wrong model file selected"
-        }
-
-        val destination = if (key == "whisper") {
-            File(
-                File(context.filesDir, "whisper").apply {
-                    if (!exists()) mkdirs()
-                },
-                "ggml-small-q8_0.bin"
-            )
-        } else {
-            File(
-                modelDirectory(context),
-                "${key}_${originalName}"
-            )
-        }
-
-        val tempFile = File(
-            destination.parentFile,
-            "${destination.name}.part"
-        )
-
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            tempFile.outputStream().use { output ->
-                input.copyTo(output)
-                output.flush()
-            }
-        } ?: return@withContext "Cannot read selected file"
-
-        if (!tempFile.exists() || tempFile.length() == 0L) {
-            tempFile.delete()
-            return@withContext "Selected file is empty"
-        }
-
-        if (key == "whisper") {
-            if (destination.exists()) destination.delete()
-
-            if (!tempFile.renameTo(destination)) {
-                tempFile.copyTo(destination, overwrite = true)
-                tempFile.delete()
-            }
-
-            val loaded = WhisperModelManager.loadModel(context)
-
-            if (!loaded) {
-                destination.delete()
-                return@withContext "Whisper verification failed"
-            }
-        } else {
-            if (destination.exists()) destination.delete()
-
-            if (!tempFile.renameTo(destination)) {
-                tempFile.copyTo(destination, overwrite = true)
-                tempFile.delete()
-            }
-
-            saveModelPath(
-                context,
-                key,
-                destination.absolutePath
-            )
-        }
-
-        "Imported"
-
-    } catch (error: Exception) {
-        "Import failed: ${error.message ?: "Unknown error"}"
-    }
-}
 
 @Composable
 fun GeminiApiSetupScreen(
@@ -236,32 +40,16 @@ fun GeminiApiSetupScreen(
     val gold = Color(0xFFD9AE50)
     val scope = rememberCoroutineScope()
 
-    var apiKey by remember {
-        mutableStateOf("")
-    }
-
-    var showKey by remember {
-        mutableStateOf(false)
-    }
-
-    var errorMessage by remember {
-        mutableStateOf("")
-    }
+    var apiKey by remember { mutableStateOf("") }
+    var showKey by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf("") }
 
     var gemmaStatus by remember {
-        mutableStateOf(
-            if (savedModelPath(context, "gemma") != null)
-                "IMPORTED - ENGINE PENDING"
-            else "NOT IMPORTED"
-        )
+        mutableStateOf("NOT IMPORTED")
     }
 
     var kokoroStatus by remember {
-        mutableStateOf(
-            if (savedModelPath(context, "kokoro") != null)
-                "IMPORTED - ENGINE PENDING"
-            else "NOT IMPORTED"
-        )
+        mutableStateOf("NOT IMPORTED")
     }
 
     var whisperStatus by remember {
@@ -280,31 +68,41 @@ fun GeminiApiSetupScreen(
         mutableStateOf(false)
     }
 
-    val handler = remember {
-        Handler(Looper.getMainLooper())
+    var gemmaFileCount by remember {
+        mutableIntStateOf(0)
     }
 
-    // GEMMA PICKER
+    var kokoroFileCount by remember {
+        mutableIntStateOf(0)
+    }
+
+    // GEMMA MULTI-FILE PICKER
 
     val gemmaPicker =
         rememberLauncherForActivityResult(
-            ActivityResultContracts.OpenDocument()
-        ) { uri ->
-            if (uri != null) {
+            ActivityResultContracts.OpenMultipleDocuments()
+        ) { uris ->
+            if (uris.isNotEmpty()) {
                 scope.launch {
                     importBusy = true
                     gemmaStatus = "IMPORTING..."
 
-                    val result = importFile(
-                        context,
-                        uri,
-                        "gemma"
-                    )
+                    val result =
+                        ModelFileImporter.importFiles(
+                            context,
+                            "gemma",
+                            uris
+                        )
 
-                    gemmaStatus = if (result == "Imported") {
+                    gemmaStatus = if (result.success) {
+                        gemmaFileCount = result.importedFiles.size
                         "IMPORTED - ENGINE PENDING"
                     } else {
-                        result
+                        result.message
+                    }
+
+                    if (!result.success) {
+                        errorMessage = result.message
                     }
 
                     importBusy = false
@@ -312,27 +110,33 @@ fun GeminiApiSetupScreen(
             }
         }
 
-    // KOKORO PICKER
+    // KOKORO MULTI-FILE PICKER
 
     val kokoroPicker =
         rememberLauncherForActivityResult(
-            ActivityResultContracts.OpenDocument()
-        ) { uri ->
-            if (uri != null) {
+            ActivityResultContracts.OpenMultipleDocuments()
+        ) { uris ->
+            if (uris.isNotEmpty()) {
                 scope.launch {
                     importBusy = true
                     kokoroStatus = "IMPORTING..."
 
-                    val result = importFile(
-                        context,
-                        uri,
-                        "kokoro"
-                    )
+                    val result =
+                        ModelFileImporter.importFiles(
+                            context,
+                            "kokoro",
+                            uris
+                        )
 
-                    kokoroStatus = if (result == "Imported") {
+                    kokoroStatus = if (result.success) {
+                        kokoroFileCount = result.importedFiles.size
                         "IMPORTED - ENGINE PENDING"
                     } else {
-                        result
+                        result.message
+                    }
+
+                    if (!result.success) {
+                        errorMessage = result.message
                     }
 
                     importBusy = false
@@ -340,27 +144,33 @@ fun GeminiApiSetupScreen(
             }
         }
 
-    // WHISPER PICKER
+    // WHISPER SINGLE-FILE PICKER
 
     val whisperPicker =
         rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocument()
-        ) { uri ->
+        ) { uri: Uri? ->
+
             if (uri != null) {
                 scope.launch {
                     importBusy = true
                     whisperStatus = "IMPORTING..."
 
-                    val result = importFile(
-                        context,
-                        uri,
-                        "whisper"
-                    )
+                    val result =
+                        ModelFileImporter.importFiles(
+                            context,
+                            "whisper",
+                            listOf(uri)
+                        )
 
-                    whisperStatus = if (result == "Imported") {
+                    whisperStatus = if (result.success) {
                         "READY"
                     } else {
-                        result
+                        result.message
+                    }
+
+                    if (!result.success) {
+                        errorMessage = result.message
                     }
 
                     importBusy = false
@@ -368,13 +178,38 @@ fun GeminiApiSetupScreen(
             }
         }
 
-    // CHECK WHISPER ON START
+    // CHECK EXISTING IMPORTS
 
     LaunchedEffect(Unit) {
+
+        val gemmaFiles =
+            ModelFileImporter.getImportedFiles(
+                context,
+                "gemma"
+            )
+
+        val kokoroFiles =
+            ModelFileImporter.getImportedFiles(
+                context,
+                "kokoro"
+            )
+
+        gemmaFileCount = gemmaFiles.size
+        kokoroFileCount = kokoroFiles.size
+
+        if (gemmaFiles.isNotEmpty()) {
+            gemmaStatus = "IMPORTED - ENGINE PENDING"
+        }
+
+        if (kokoroFiles.isNotEmpty()) {
+            kokoroStatus = "IMPORTED - ENGINE PENDING"
+        }
+
         if (WhisperModelManager.isModelDownloaded(context)) {
             whisperStatus = "VERIFYING..."
 
-            val loaded = WhisperModelManager.loadModel(context)
+            val loaded =
+                WhisperModelManager.loadModel(context)
 
             whisperStatus = if (loaded) {
                 "READY"
@@ -384,7 +219,7 @@ fun GeminiApiSetupScreen(
         }
     }
 
-    // DOWNLOAD WHISPER
+    // WHISPER DOWNLOAD
 
     fun downloadWhisper() {
         if (whisperBusy || importBusy) return
@@ -396,15 +231,13 @@ fun GeminiApiSetupScreen(
 
             try {
                 val downloaded =
-                    WhisperModelManager.downloadModel(context) { progress ->
-                        handler.post {
-                            whisperProgress = progress
-                        }
+                    WhisperModelManager.downloadModel(context) {
+                        progress ->
+                        whisperProgress = progress
                     }
 
                 if (downloaded) {
                     whisperStatus = "VERIFYING..."
-
                     whisperProgress = 100
 
                     val loaded =
@@ -553,7 +386,7 @@ fun GeminiApiSetupScreen(
         Spacer(Modifier.height(6.dp))
 
         Text(
-            "Model download karo, phir file import karo. Imported files app ke private storage mein rahengi.",
+            "Pehle se downloaded files import karo ya model download karo. Imported files app ke private storage mein rahengi.",
             color = AppColors.TextSecondary,
             fontSize = 11.sp,
             modifier = Modifier.fillMaxWidth()
@@ -563,8 +396,13 @@ fun GeminiApiSetupScreen(
 
         ModelCard(
             title = "Gemma 4 E2B",
-            description = "Offline AI Brain - single model file",
+            description = "Offline AI Brain - multiple files supported",
             status = gemmaStatus,
+            detail = if (gemmaFileCount > 0) {
+                "$gemmaFileCount file(s) imported"
+            } else {
+                "Existing model files select karo"
+            },
             gold = gold,
             downloadAction = {
                 openDownloadPage(
@@ -575,15 +413,20 @@ fun GeminiApiSetupScreen(
             importAction = {
                 gemmaPicker.launch(arrayOf("*/*"))
             },
-            enabled = !importBusy
+            enabled = !importBusy && !whisperBusy
         )
 
         Spacer(Modifier.height(12.dp))
 
         ModelCard(
             title = "Kokoro TTS",
-            description = "ULTRON & LUNA Voice Engine",
+            description = "ULTRON & LUNA Voice Engine - multiple files supported",
             status = kokoroStatus,
+            detail = if (kokoroFileCount > 0) {
+                "$kokoroFileCount file(s) imported"
+            } else {
+                "Model aur required voice files select karo"
+            },
             gold = gold,
             downloadAction = {
                 openDownloadPage(
@@ -594,7 +437,7 @@ fun GeminiApiSetupScreen(
             importAction = {
                 kokoroPicker.launch(arrayOf("*/*"))
             },
-            enabled = !importBusy
+            enabled = !importBusy && !whisperBusy
         )
 
         Spacer(Modifier.height(12.dp))
@@ -613,6 +456,7 @@ fun GeminiApiSetupScreen(
             Column(
                 modifier = Modifier.padding(15.dp)
             ) {
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -717,7 +561,7 @@ fun GeminiApiSetupScreen(
         Spacer(Modifier.height(16.dp))
 
         Text(
-            "Note: Gemma aur Kokoro ki file import ho jayegi, lekin unke inference engines abhi integrate hone baaki hain. Whisper engine ka native test pass ho chuka hai.",
+            "Gemma aur Kokoro files import hongi, lekin unke inference engines abhi integrate hone baaki hain. Whisper native engine test pass ho chuka hai.",
             color = AppColors.TextSecondary,
             fontSize = 11.sp,
             lineHeight = 17.sp,
@@ -790,6 +634,7 @@ private fun ModelCard(
     title: String,
     description: String,
     status: String,
+    detail: String,
     gold: Color,
     downloadAction: () -> Unit,
     importAction: () -> Unit,
@@ -807,6 +652,7 @@ private fun ModelCard(
         Column(
             modifier = Modifier.padding(15.dp)
         ) {
+
             Text(
                 title,
                 color = AppColors.TextPrimary,
@@ -833,6 +679,14 @@ private fun ModelCard(
                 },
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
+            )
+
+            Spacer(Modifier.height(4.dp))
+
+            Text(
+                detail,
+                color = AppColors.TextSecondary,
+                fontSize = 10.sp
             )
 
             Spacer(Modifier.height(12.dp))
@@ -867,10 +721,9 @@ private fun ModelCard(
                         .height(43.dp)
                 ) {
                     Text(
-                        "IMPORT",
+                        "IMPORT FILES",
                         color = gold,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 10.sp
                     )
                 }
             }
@@ -891,4 +744,19 @@ private fun SectionHeading(
         letterSpacing = 1.2.sp,
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+private fun openDownloadPage(
+    context: Context,
+    url: String
+) {
+    try {
+        context.startActivity(
+            Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse(url)
+            )
+        )
+    } catch (_: Exception) {
+    }
 }
