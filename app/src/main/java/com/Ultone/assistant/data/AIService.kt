@@ -19,6 +19,11 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+data class AIConversationMessage(
+    val text: String,
+    val isUser: Boolean
+)
+
 object AIService {
 
     private const val GEMINI_MODEL = "gemini-3.5-flash-lite"
@@ -97,6 +102,7 @@ object AIService {
         persona: Persona,
         imageBytes: ByteArray? = null,
         imageMimeType: String = "image/jpeg",
+        conversationHistory: List<AIConversationMessage> = emptyList(),
         onCallCreated: ((Call) -> Unit)? = null
     ): Flow<String> = flow {
 
@@ -145,7 +151,8 @@ object AIService {
             imageMimeType = imageMimeType,
             personalityMode = personalityMode,
             romanticNickname = romanticNickname,
-            userName = userName
+            userName = userName,
+            conversationHistory = conversationHistory
         )
 
         val geminiResult = StringBuilder()
@@ -379,7 +386,8 @@ object AIService {
         imageMimeType: String,
         personalityMode: String,
         romanticNickname: String,
-        userName: String
+        userName: String,
+        conversationHistory: List<AIConversationMessage>
     ): Request {
 
         val parts = JSONArray()
@@ -407,7 +415,38 @@ object AIService {
             )
         }
 
-        val contents = JSONArray().put(
+        // BUILD CONVERSATION HISTORY
+
+        val contents = JSONArray()
+
+        conversationHistory
+            .takeLast(10)
+            .forEach { historyMessage ->
+
+                if (historyMessage.text.isNotBlank()) {
+
+                    contents.put(
+                        JSONObject()
+                            .put(
+                                "role",
+                                if (historyMessage.isUser) "user" else "model"
+                            )
+                            .put(
+                                "parts",
+                                JSONArray().put(
+                                    JSONObject().put(
+                                        "text",
+                                        historyMessage.text
+                                    )
+                                )
+                            )
+                    )
+                }
+            }
+
+        // ADD CURRENT USER MESSAGE
+
+        contents.put(
             JSONObject()
                 .put("role", "user")
                 .put("parts", parts)
