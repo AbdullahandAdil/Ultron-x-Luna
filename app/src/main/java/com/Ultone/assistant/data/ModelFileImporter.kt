@@ -16,17 +16,11 @@ object ModelFileImporter {
     private const val WHISPER_NAME =
         "ggml-small-q8_0.bin"
 
-    private const val GEMMA_NAME =
-        "gemma-4-E2B-it.litertlm"
-
     private const val KOKORO_NAME =
         "kokoro_int8_gpu_fp16.litertlm"
 
     private const val WHISPER_MIN_SIZE =
         200_000_000L
-
-    private const val GEMMA_MIN_SIZE =
-        2_000_000_000L
 
     private const val KOKORO_MIN_SIZE =
         250_000_000L
@@ -54,7 +48,6 @@ object ModelFileImporter {
 
         val expectedName = when (key) {
             "whisper" -> WHISPER_NAME
-            "gemma" -> GEMMA_NAME
             "kokoro" -> KOKORO_NAME
             else -> return@withContext ImportResult(
                 false,
@@ -122,7 +115,6 @@ object ModelFileImporter {
 
             val minimumSize = when (key) {
                 "whisper" -> WHISPER_MIN_SIZE
-                "gemma" -> GEMMA_MIN_SIZE
                 else -> KOKORO_MIN_SIZE
             }
 
@@ -191,9 +183,6 @@ object ModelFileImporter {
             val message = when (key) {
                 "whisper" ->
                     "Whisper imported and loaded successfully."
-
-                "gemma" ->
-                    "Gemma imported. LiteRT-LM engine integration pending."
 
                 else ->
                     "Kokoro LiteRT-LM model imported. TTS engine integration pending."
