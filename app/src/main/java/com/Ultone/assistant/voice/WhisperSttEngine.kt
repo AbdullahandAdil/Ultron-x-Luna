@@ -8,9 +8,6 @@ import kotlinx.coroutines.withContext
 /**
  * Whisper STT Engine
  *
- * Connects Whisper native model with
- * microphone streaming controller.
- *
  * Partial text:
  * Continuously updated transcription.
  *
@@ -38,10 +35,6 @@ class WhisperSttEngine(
     @Volatile
     private var released = false
 
-    // =====================================
-    // LOAD WHISPER MODEL
-    // =====================================
-
     suspend fun loadModel(): Boolean =
         withContext(Dispatchers.IO) {
 
@@ -53,8 +46,6 @@ class WhisperSttEngine(
 
                 onStatus("Whisper model loading...")
 
-                // Already loaded by MainActivity:
-                // avoid unnecessary native reload.
                 val loaded =
                     if (WhisperNative.isModelLoaded()) {
                         true
@@ -94,39 +85,26 @@ class WhisperSttEngine(
             }
         }
 
-    // =====================================
-    // START MICROPHONE LISTENING
-    // =====================================
-
     @Synchronized
     fun startListening(
         language: String = "auto"
     ) {
 
         if (released) {
-
             onError(
                 "Whisper engine release ho chuka hai."
             )
-
             return
         }
 
-        // Native model state is authoritative.
         modelReady = WhisperNative.isModelLoaded()
 
         if (!modelReady) {
-
-            onError(
-                "Pehle Whisper model load karo."
-            )
-
+            onError("Pehle Whisper model load karo.")
             return
         }
 
-        if (
-            streamingController?.isListening() == true
-        ) {
+        if (streamingController?.isListening() == true) {
             return
         }
 
@@ -151,10 +129,6 @@ class WhisperSttEngine(
         }
     }
 
-    // =====================================
-    // CREATE STREAMING CONTROLLER
-    // =====================================
-
     private fun createStreamingController():
         WhisperStreamingController {
 
@@ -163,91 +137,71 @@ class WhisperSttEngine(
             context = appContext,
 
             onPartialText = { text ->
-
-                if (
-                    !released &&
-                    text.isNotBlank()
-                ) {
+                if (!released && text.isNotBlank()) {
                     onText(text)
                 }
             },
 
             onError = { error ->
-
                 if (!released) {
                     onError(error)
                 }
             },
 
             onStatus = { status ->
-
                 if (!released) {
                     onStatus(status)
                 }
             },
 
             onFinalText = { text ->
-
-                if (
-                    !released &&
-                    text.isNotBlank()
-                ) {
+                if (!released && text.isNotBlank()) {
                     onFinalText(text)
                 }
             }
         )
     }
 
-    // =====================================
-    // STOP LISTENING
-    // =====================================
-
     @Synchronized
     fun stopListening() {
 
         try {
-
             streamingController?.stop()
-
         } catch (error: Exception) {
-
             onError(
-                error.message
-                    ?: "Whisper stop error."
+                error.message ?: "Whisper stop error."
             )
         }
     }
 
-    // =====================================
-    // CURRENT RECOGNIZED TEXT
-    // =====================================
+    /**
+     * Release microphone and streaming resources.
+     * Keep the shared native Whisper model loaded.
+     * Engine can be started again after this call.
+     */
+    @Synchronized
+    fun releaseSession() {
+
+        try {
+            streamingController?.release()
+        } catch (_: Exception) {
+        }
+
+        streamingController = null
+    }
 
     fun getCurrentText(): String {
 
         return try {
-
-            streamingController?.getCurrentText()
-                ?: ""
-
+            streamingController?.getCurrentText() ?: ""
         } catch (_: Exception) {
-
             ""
         }
     }
 
-    // =====================================
-    // LISTENING STATUS
-    // =====================================
-
     fun isListening(): Boolean {
-
-        return streamingController?.isListening()
-            ?: false
+        return streamingController?.isListening() ?: false
     }
-
-    // =====================================
-    // MODEL STATUS
-    // =====================================
 
     fun isModelReady(): Boolean {
 
@@ -256,17 +210,11 @@ class WhisperSttEngine(
         return !released && modelReady
     }
 
-    // =====================================
-    // LANGUAGE NORMALIZATION
-    // =====================================
-
     private fun normalizeLanguage(
         language: String
     ): String {
 
-        return when (
-            language.trim().lowercase()
-        ) {
+        return when (language.trim().lowercase()) {
 
             "hindi", "hi-in", "hi" -> "hi"
 
@@ -280,10 +228,6 @@ class WhisperSttEngine(
         }
     }
 
-    // =====================================
-    // RELEASE ENGINE
-    // =====================================
-
     @Synchronized
     fun release() {
 
@@ -292,13 +236,9 @@ class WhisperSttEngine(
         released = true
         modelReady = false
 
-        try {
-            streamingController?.release()
-        } catch (_: Exception) {
-        }
+        releaseSession()
 
-        streamingController = null
-
+        // Full release: also unload native model.
         WhisperNative.release()
     }
 }
