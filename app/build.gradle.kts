@@ -92,7 +92,7 @@ dependencies {
         "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1"
     )
 
-    // Gemma Offline AI - LiteRT-LM
+    // LiteRT-LM runtime dependency
     implementation(
         "com.google.ai.edge.litertlm:litertlm-android:0.18.1"
     )
