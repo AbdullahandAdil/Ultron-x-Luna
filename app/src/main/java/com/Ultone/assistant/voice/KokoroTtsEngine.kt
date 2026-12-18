@@ -11,6 +11,7 @@ import com.google.mediapipe.tasks.audio.texttospeech.TextToSpeechOptions
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -19,7 +20,6 @@ import java.io.File
 class KokoroTtsEngine(context: Context) {
 
     private val appContext = context.applicationContext
-
     private val mutex = Mutex()
 
     private var tts: TextToSpeech? = null
@@ -79,7 +79,6 @@ class KokoroTtsEngine(context: Context) {
         val instance = TextToSpeech.create(options)
 
         try {
-            // Verify both bundled Hindi voices.
             val voices = instance.listVoices()
 
             val hasUltron = voices.any {
@@ -136,7 +135,6 @@ class KokoroTtsEngine(context: Context) {
 
                 releaseInternal()
 
-                // First attempt: GPU delegate.
                 try {
                     val gpuEngine = createEngine(
                         model = model,
@@ -151,10 +149,8 @@ class KokoroTtsEngine(context: Context) {
 
                 } catch (gpuError: Exception) {
 
-                    // GPU failed. Clean up before trying CPU.
                     releaseInternal()
 
-                    // Second attempt: CPU delegate.
                     try {
                         val cpuEngine = createEngine(
                             model = model,
@@ -187,7 +183,6 @@ class KokoroTtsEngine(context: Context) {
     // =====================================
 
     fun getVoiceId(persona: String): String {
-
         return when (persona.uppercase()) {
             LUNA -> LUNA_VOICE
             else -> ULTRON_VOICE
@@ -228,11 +223,10 @@ class KokoroTtsEngine(context: Context) {
                         "hi"
                     )
 
-                val result =
-                    engine.synthesizeAsync(
-                        text.trim(),
-                        synthesisOptions
-                    )
+                val result = engine.synthesizeAsync(
+                    text.trim(),
+                    synthesisOptions
+                )
 
                 if (stopped) {
                     return@withContext false
@@ -243,7 +237,7 @@ class KokoroTtsEngine(context: Context) {
                     result.sampleRateHz
                 )
 
-                true
+                !stopped
 
             } catch (error: Exception) {
 
@@ -260,10 +254,11 @@ class KokoroTtsEngine(context: Context) {
     }
 
     // =====================================
-    // PLAY GENERATED AUDIO
+    // PLAY AUDIO
+    // IMPROVED BUFFER + PLAYBACK DRAIN
     // =====================================
 
-    private fun playAudio(
+    private suspend fun playAudio(
         samples: FloatArray,
         sampleRate: Int
     ) {
@@ -286,6 +281,9 @@ class KokoroTtsEngine(context: Context) {
                 "Audio output is not supported."
             )
         }
+
+        // Keep approximately two seconds of audio buffered.
+        val largerBuffer = sampleRate * 4 * 2
 
         val track = AudioTrack.Builder()
             .setAudioAttributes(
@@ -310,10 +308,7 @@ class KokoroTtsEngine(context: Context) {
                     .build()
             )
             .setBufferSizeInBytes(
-                maxOf(
-                    minimumBuffer,
-                    sampleRate * 4 / 2
-                )
+                maxOf(minimumBuffer, largerBuffer)
             )
             .setTransferMode(
                 AudioTrack.MODE_STREAM
@@ -327,6 +322,7 @@ class KokoroTtsEngine(context: Context) {
 
             var offset = 0
 
+            // Write all generated samples.
             while (
                 offset < samples.size &&
                 !stopped
@@ -346,17 +342,38 @@ class KokoroTtsEngine(context: Context) {
                 }
 
                 if (written == 0) {
-                    break
+                    throw IllegalStateException(
+                        "AudioTrack could not accept audio samples."
+                    )
                 }
 
                 offset += written
             }
 
+            // IMPORTANT:
+            // Writing samples does not mean playback is complete.
+            // Wait until the phone has actually played every sample.
+            while (
+                !stopped &&
+                track.playbackHeadPosition.toLong() < samples.size.toLong()
+            ) {
+                delay(10)
+            }
+
+            // Stop only after playback has finished.
             if (!stopped) {
                 track.stop()
             }
 
         } finally {
+
+            try {
+                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                    track.pause()
+                }
+                track.flush()
+            } catch (_: Exception) {
+            }
 
             try {
                 track.release()
