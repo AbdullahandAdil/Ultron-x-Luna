@@ -53,7 +53,64 @@ class KokoroTtsEngine(context: Context) {
     }
 
     // =====================================
+    // CREATE TTS ENGINE
+    // =====================================
+
+    private fun createEngine(
+        model: File,
+        delegate: Delegate
+    ): TextToSpeech {
+
+        val baseOptions =
+            BaseOptions.builder()
+                .setModelAssetPath(model.absolutePath)
+                .setDelegate(delegate)
+                .build()
+
+        val options = TextToSpeechOptions(
+            baseOptions = baseOptions,
+            defaultVoiceId = LUNA_VOICE,
+            defaultLocale = "hi",
+            speakingRate = 1.0f,
+            targetBucket = 64,
+            cacheDir = appContext.cacheDir.absolutePath
+        )
+
+        val instance = TextToSpeech.create(options)
+
+        try {
+            // Verify both bundled Hindi voices.
+            val voices = instance.listVoices()
+
+            val hasUltron = voices.any {
+                it.voiceId == ULTRON_VOICE
+            }
+
+            val hasLuna = voices.any {
+                it.voiceId == LUNA_VOICE
+            }
+
+            if (!hasUltron || !hasLuna) {
+                throw IllegalStateException(
+                    "Required Hindi voices not found in Kokoro model."
+                )
+            }
+
+            return instance
+
+        } catch (error: Exception) {
+            try {
+                instance.close()
+            } catch (_: Exception) {
+            }
+
+            throw error
+        }
+    }
+
+    // =====================================
     // LOAD MODEL
+    // GPU FIRST, CPU FALLBACK
     // =====================================
 
     suspend fun loadModel(): Boolean =
@@ -67,7 +124,8 @@ class KokoroTtsEngine(context: Context) {
 
                 val model = getModelFile()
 
-                if (!model.exists() ||
+                if (
+                    !model.exists() ||
                     !model.isFile ||
                     model.length() < 250_000_000L
                 ) {
@@ -76,63 +134,50 @@ class KokoroTtsEngine(context: Context) {
                     )
                 }
 
+                releaseInternal()
+
+                // First attempt: GPU delegate.
                 try {
-
-                    releaseInternal()
-
-                    val baseOptions =
-                        BaseOptions.builder()
-                            .setModelAssetPath(
-                                model.absolutePath
-                            )
-                            .setDelegate(Delegate.GPU)
-                            .build()
-
-                    val options = TextToSpeechOptions(
-                        baseOptions = baseOptions,
-                        defaultVoiceId = LUNA_VOICE,
-                        defaultLocale = "hi",
-                        speakingRate = 1.0f,
-                        targetBucket = 64,
-                        cacheDir =
-                            appContext.cacheDir.absolutePath
+                    val gpuEngine = createEngine(
+                        model = model,
+                        delegate = Delegate.GPU
                     )
 
-                    val instance =
-                        TextToSpeech.create(options)
-
-                    tts = instance
-
-                    // Verify bundled Hindi voices.
-                    val voices = instance.listVoices()
-
-                    val hasUltron = voices.any {
-                        it.voiceId == ULTRON_VOICE
-                    }
-
-                    val hasLuna = voices.any {
-                        it.voiceId == LUNA_VOICE
-                    }
-
-                    if (!hasUltron || !hasLuna) {
-                        throw IllegalStateException(
-                            "Required Hindi voices not found in Kokoro model."
-                        )
-                    }
-
+                    tts = gpuEngine
                     ready = true
                     stopped = false
 
-                    true
+                    return@withContext true
 
-                } catch (error: Exception) {
+                } catch (gpuError: Exception) {
 
+                    // GPU failed. Clean up before trying CPU.
                     releaseInternal()
 
-                    throw IllegalStateException(
-                        "Kokoro loading failed: ${error.message}",
-                        error
-                    )
+                    // Second attempt: CPU delegate.
+                    try {
+                        val cpuEngine = createEngine(
+                            model = model,
+                            delegate = Delegate.CPU
+                        )
+
+                        tts = cpuEngine
+                        ready = true
+                        stopped = false
+
+                        return@withContext true
+
+                    } catch (cpuError: Exception) {
+
+                        releaseInternal()
+
+                        throw IllegalStateException(
+                            "Kokoro loading failed on both delegates. " +
+                                "GPU error: ${gpuError.message}. " +
+                                "CPU error: ${cpuError.message}",
+                            cpuError
+                        )
+                    }
                 }
             }
         }
@@ -175,7 +220,6 @@ class KokoroTtsEngine(context: Context) {
             stopped = false
 
             try {
-
                 val voiceId = getVoiceId(persona)
 
                 val synthesisOptions =
@@ -279,7 +323,6 @@ class KokoroTtsEngine(context: Context) {
         audioTrack = track
 
         try {
-
             track.play()
 
             var offset = 0
