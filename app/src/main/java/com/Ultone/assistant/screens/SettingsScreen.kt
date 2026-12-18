@@ -492,11 +492,11 @@ fun SettingsScreen(
 
         // OFFLINE AI MODELS
 
-        SettingsHeading("OFFLINE AI MODELS")
+        SettingsHeading("OFFLINE VOICE MODELS")
 
         SettingsCard(
             title = "Offline Model Manager",
-            description = "Download and manage Whisper, Gemma and Kokoro models on your phone."
+            description = "Download and manage Whisper and Kokoro models on your phone."
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -506,7 +506,7 @@ fun SettingsScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "Whisper • Gemma • Kokoro",
+                        text = "Whisper • Kokoro",
                         color = SettingsGold,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
