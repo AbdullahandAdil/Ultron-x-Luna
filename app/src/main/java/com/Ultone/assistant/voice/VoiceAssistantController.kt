@@ -24,6 +24,9 @@ class VoiceAssistantController(
     private var isDestroyed = false
     private var isInitialized = false
 
+    private var usingWhisper = false
+    private var fallbackActivated = false
+
     private var currentLanguage = "en-US"
 
     private val voiceAssistant = VoiceAssistant(
@@ -38,19 +41,65 @@ class VoiceAssistantController(
         }
     )
 
+    private val whisperEngine = WhisperSttEngine(
+        context = appContext,
+
+        // Partial transcript sirf display/status ke liye hai.
+        // Isse command execute nahi hogi.
+        onText = { text ->
+            if (isRunning && !isDestroyed && usingWhisper) {
+                onStatus("Listening: $text")
+            }
+        },
+
+        // Whisper error par Android recognizer fallback chalega.
+        onError = { error ->
+            handler.post {
+                if (isRunning && !isDestroyed && usingWhisper) {
+                    activateAndroidFallback(error)
+                }
+            }
+        },
+
+        onStatus = { status ->
+            if (isRunning && !isDestroyed && usingWhisper) {
+                onStatus(status)
+            }
+        },
+
+        // Sirf final transcript VoiceAssistant ko milega.
+        onFinalText = { finalText ->
+            if (
+                isRunning &&
+                !isDestroyed &&
+                usingWhisper &&
+                finalText.isNotBlank()
+            ) {
+                voiceAssistant.processSpeech(finalText)
+            }
+        }
+    )
+
     private val speechController = SpeechController(
         context = appContext,
 
         onResult = { result ->
-            if (isRunning && !isDestroyed) {
+            if (
+                isRunning &&
+                !isDestroyed &&
+                !usingWhisper
+            ) {
                 voiceAssistant.processSpeech(result)
                 restartListening()
             }
         },
 
         onError = { error ->
-            if (isRunning && !isDestroyed) {
-
+            if (
+                isRunning &&
+                !isDestroyed &&
+                !usingWhisper
+            ) {
                 onStatus(error)
 
                 if (
@@ -83,31 +132,106 @@ class VoiceAssistantController(
 
         currentLanguage = language
 
+        isRunning = true
+        fallbackActivated = false
+
+        // Whisper model available hai to use primary engine banao.
+        if (whisperEngine.isModelReady()) {
+
+            usingWhisper = true
+
+            onStatus(
+                "Starting Whisper for ${persona.displayName}..."
+            )
+
+            whisperEngine.startListening(currentLanguage)
+
+            return
+        }
+
+        // Whisper model unavailable ho to Android fallback.
+        usingWhisper = false
+
+        startAndroidFallback()
+    }
+
+    private fun startAndroidFallback() {
+
+        if (!isRunning || isDestroyed) return
+
+        usingWhisper = false
+
         if (!isInitialized) {
 
             isInitialized = speechController.initialize()
 
             if (!isInitialized) {
-                onStatus("Speech recognition could not start")
+
+                onStatus(
+                    "Android speech recognition could not start."
+                )
+
+                isRunning = false
                 return
             }
         }
 
-        isRunning = true
-
-        onStatus("Listening for ${persona.displayName}")
+        onStatus(
+            "Android speech recognition active for ${persona.displayName}"
+        )
 
         speechController.startListening(currentLanguage)
     }
 
+    private fun activateAndroidFallback(error: String) {
+
+        if (
+            !isRunning ||
+            isDestroyed ||
+            !usingWhisper ||
+            fallbackActivated
+        ) {
+            return
+        }
+
+        fallbackActivated = true
+        usingWhisper = false
+
+        onStatus(
+            "Whisper unavailable: $error"
+        )
+
+        // Whisper microphone session release karo.
+        // Shared native model unload nahi hoga.
+        whisperEngine.releaseSession()
+
+        onStatus(
+            "Using Android speech recognition fallback."
+        )
+
+        startAndroidFallback()
+    }
+
     private fun restartListening() {
 
-        if (!isRunning || isDestroyed) return
+        if (
+            !isRunning ||
+            isDestroyed ||
+            usingWhisper
+        ) {
+            return
+        }
 
         handler.postDelayed({
 
-            if (isRunning && !isDestroyed) {
-                speechController.startListening(currentLanguage)
+            if (
+                isRunning &&
+                !isDestroyed &&
+                !usingWhisper
+            ) {
+                speechController.startListening(
+                    currentLanguage
+                )
             }
 
         }, 700)
@@ -121,9 +245,18 @@ class VoiceAssistantController(
 
         handler.removeCallbacksAndMessages(null)
 
+        if (usingWhisper) {
+            whisperEngine.releaseSession()
+        }
+
         speechController.stopListening()
 
+        usingWhisper = false
+        fallbackActivated = false
+
         voiceAssistant.deactivate()
+
+        onStatus("Voice assistant stopped.")
     }
 
     fun destroy() {
@@ -133,6 +266,10 @@ class VoiceAssistantController(
         stop()
 
         isDestroyed = true
+
+        // Streaming session release hoga,
+        // shared Whisper native model loaded rahega.
+        whisperEngine.releaseSession()
 
         speechController.destroy()
 
