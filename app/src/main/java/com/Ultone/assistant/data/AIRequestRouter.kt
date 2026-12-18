@@ -3,7 +3,7 @@ package com.ultone.assistant.data
 /**
  * Current AI architecture:
  * All AI requests are handled by Gemini Online.
- * Gemma Offline support is removed for now.
+ * All requests use Gemini Online.
  */
 enum class AIExecutionTarget {
     GEMINI_ONLINE
