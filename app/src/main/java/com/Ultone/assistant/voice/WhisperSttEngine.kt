@@ -14,12 +14,19 @@ import kotlinx.coroutines.withContext
  * Audio:
  * Microphone -> AudioRecord -> PCM 16kHz
  * -> WhisperNative -> Recognized text
+ *
+ * Partial text:
+ * Continuously updated transcription.
+ *
+ * Final text:
+ * Complete utterance after silence detection.
  */
 class WhisperSttEngine(
     context: Context,
     private val onText: (String) -> Unit,
     private val onError: (String) -> Unit,
-    private val onStatus: (String) -> Unit
+    private val onStatus: (String) -> Unit,
+    private val onFinalText: (String) -> Unit = {}
 ) {
 
     private val appContext =
@@ -57,8 +64,11 @@ class WhisperSttEngine(
                 modelReady = loaded
 
                 if (loaded) {
+
                     onStatus("Whisper model ready.")
+
                 } else {
+
                     onError(
                         "Whisper model load failed. " +
                             "File aur SHA-256 check karo."
@@ -90,20 +100,29 @@ class WhisperSttEngine(
     ) {
 
         if (released) {
-            onError("Whisper engine release ho chuka hai.")
+
+            onError(
+                "Whisper engine release ho chuka hai."
+            )
+
             return
         }
 
-        if (!modelReady ||
+        if (
+            !modelReady ||
             !WhisperNative.isModelLoaded()
         ) {
+
             onError(
                 "Pehle Whisper model load karo."
             )
+
             return
         }
 
-        if (streamingController?.isListening() == true) {
+        if (
+            streamingController?.isListening() == true
+        ) {
             return
         }
 
@@ -139,9 +158,13 @@ class WhisperSttEngine(
 
             context = appContext,
 
+            // Continuously updated partial text
             onPartialText = { text ->
 
-                if (!released && text.isNotBlank()) {
+                if (
+                    !released &&
+                    text.isNotBlank()
+                ) {
                     onText(text)
                 }
             },
@@ -158,6 +181,17 @@ class WhisperSttEngine(
                 if (!released) {
                     onStatus(status)
                 }
+            },
+
+            // Complete utterance after silence
+            onFinalText = { text ->
+
+                if (
+                    !released &&
+                    text.isNotBlank()
+                ) {
+                    onFinalText(text)
+                }
             }
         )
     }
@@ -170,8 +204,11 @@ class WhisperSttEngine(
     fun stopListening() {
 
         try {
+
             streamingController?.stop()
+
         } catch (error: Exception) {
+
             onError(
                 error.message
                     ?: "Whisper stop error."
@@ -186,9 +223,12 @@ class WhisperSttEngine(
     fun getCurrentText(): String {
 
         return try {
+
             streamingController?.getCurrentText()
                 ?: ""
+
         } catch (_: Exception) {
+
             ""
         }
     }
@@ -209,7 +249,8 @@ class WhisperSttEngine(
 
     fun isModelReady(): Boolean {
 
-        return modelReady &&
+        return !released &&
+            modelReady &&
             WhisperNative.isModelLoaded()
     }
 
@@ -221,7 +262,9 @@ class WhisperSttEngine(
         language: String
     ): String {
 
-        return when (language.trim().lowercase()) {
+        return when (
+            language.trim().lowercase()
+        ) {
 
             "hindi", "hi-in", "hi" -> "hi"
 
