@@ -37,8 +37,12 @@ import com.ultone.assistant.data.AIConversationMessage
 import com.ultone.assistant.data.AIService
 import com.ultone.assistant.data.Persona
 import com.ultone.assistant.data.SecureChatHistoryStorage
+import com.ultone.assistant.voice.AssistantSpeechController
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.Call
 import org.json.JSONArray
@@ -110,7 +114,6 @@ private fun loadChatHistory(
 
     return try {
 
-        // First try encrypted history.
         val secureHistory = SecureChatHistoryStorage.load(
             context,
             persona
@@ -120,7 +123,6 @@ private fun loadChatHistory(
             return parseHistory(secureHistory)
         }
 
-        // Read old unencrypted history.
         val oldPreferences = context.getSharedPreferences(
             "ultone_chat_history",
             Context.MODE_PRIVATE
@@ -139,14 +141,12 @@ private fun loadChatHistory(
 
             val oldMessages = parseHistory(oldHistory)
 
-            // Save old history in encrypted storage.
             SecureChatHistoryStorage.save(
                 context,
                 persona,
                 oldHistory
             )
 
-            // Verify encrypted data before removing old data.
             val verified = SecureChatHistoryStorage.load(
                 context,
                 persona
@@ -221,6 +221,37 @@ fun ChatScreen(
         mutableStateOf<Bitmap?>(null)
     }
 
+    // SPEECH STATE
+
+    var speechStatus by remember {
+        mutableStateOf("Voice ready when model is available")
+    }
+
+    var speechJob by remember {
+        mutableStateOf<Job?>(null)
+    }
+
+    val speechController = remember(context) {
+        AssistantSpeechController(context) { status ->
+            speechStatus = status
+        }
+    }
+
+    // RELEASE VOICE ENGINE WHEN CHAT SCREEN IS DESTROYED
+
+    DisposableEffect(speechController) {
+        onDispose {
+            speechJob?.cancel()
+            speechController.stop()
+
+            CoroutineScope(
+                SupervisorJob() + Dispatchers.IO
+            ).launch {
+                speechController.release()
+            }
+        }
+    }
+
     val messages = remember(context, selectedPersona) {
         mutableStateListOf<ChatMessage>().apply {
             addAll(
@@ -240,6 +271,38 @@ fun ChatScreen(
 
     var imageJob by remember {
         mutableStateOf<Job?>(null)
+    }
+
+    // STOP CURRENT SPEECH
+
+    fun stopAssistantSpeech() {
+        speechJob?.cancel()
+        speechJob = null
+        speechController.stop()
+    }
+
+    // SPEAK ONLY THE COMPLETED ASSISTANT RESPONSE
+
+    fun speakCompletedReply(answerIndex: Int) {
+        if (answerIndex !in messages.indices) return
+
+        val answerText = messages[answerIndex].text.trim()
+
+        if (
+            answerText.isBlank() ||
+            answerText.startsWith("Error:")
+        ) {
+            return
+        }
+
+        stopAssistantSpeech()
+
+        speechJob = scope.launch {
+            speechController.speak(
+                text = answerText,
+                persona = selectedPersona
+            )
+        }
     }
 
     // FIRST GREETING
@@ -407,7 +470,8 @@ fun ChatScreen(
             return
         }
 
-        // CAPTURE PREVIOUS MESSAGES BEFORE ADDING CURRENT MESSAGE.
+        stopAssistantSpeech()
+
         val conversationHistory = getConversationContext(
             messages.toList()
         )
@@ -460,6 +524,9 @@ fun ChatScreen(
                     messages
                 )
 
+                // SPEAK AFTER COMPLETE GEMINI RESPONSE
+                speakCompletedReply(answerIndex)
+
             } catch (error: CancellationException) {
                 throw error
 
@@ -499,7 +566,8 @@ fun ChatScreen(
 
         if (isSending) return
 
-        // CAPTURE PREVIOUS MESSAGES BEFORE ADDING CURRENT IMAGE MESSAGE.
+        stopAssistantSpeech()
+
         val conversationHistory = getConversationContext(
             messages.toList()
         )
@@ -570,6 +638,9 @@ fun ChatScreen(
                     messages
                 )
 
+                // SPEAK AFTER COMPLETE IMAGE RESPONSE
+                speakCompletedReply(answerIndex)
+
             } catch (error: CancellationException) {
                 throw error
 
@@ -619,6 +690,8 @@ fun ChatScreen(
         imageJob?.cancel()
         imageJob = null
 
+        stopAssistantSpeech()
+
         isSending = false
 
         saveChatHistory(
@@ -649,27 +722,52 @@ fun ChatScreen(
                 )
         ) {
 
-            Text(
-                text = "${selectedPersona.name} CHAT",
-                color = ChatGold,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
 
-            Spacer(
-                modifier = Modifier.height(5.dp)
-            )
+                Column(
+                    modifier = Modifier.weight(1f)
+                ) {
 
-            Text(
-                text = if (isSending) {
-                    "${selectedPersona.name} is responding..."
-                } else {
-                    "Gemini AI • Normal API"
-                },
-                color = themeColor,
-                fontSize = 12.sp
-            )
+                    Text(
+                        text = "${selectedPersona.name} CHAT",
+                        color = ChatGold,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp
+                    )
+
+                    Spacer(
+                        modifier = Modifier.height(5.dp)
+                    )
+
+                    Text(
+                        text = if (isSending) {
+                            "${selectedPersona.name} is responding..."
+                        } else {
+                            speechStatus
+                        },
+                        color = themeColor,
+                        fontSize = 12.sp
+                    )
+                }
+
+                if (speechJob?.isActive == true) {
+                    TextButton(
+                        onClick = {
+                            stopAssistantSpeech()
+                        }
+                    ) {
+                        Text(
+                            "Stop Voice",
+                            color = Color(0xFFFF7777),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
         }
 
         Box(
