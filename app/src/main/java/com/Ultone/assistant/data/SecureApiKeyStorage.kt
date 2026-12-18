@@ -16,16 +16,15 @@ object SecureApiKeyStorage {
 
     private const val PREF_NAME = "secure_api_keys"
     private const val KEY_ALIAS = "ultron_luna_api_encryption_key"
-
     private const val KEY_GEMINI = "gemini_api_key"
 
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
-
     private const val GCM_TAG_LENGTH = 128
+    private const val GCM_IV_LENGTH = 12
 
     private fun getPreferences(context: Context) =
-        context.getSharedPreferences(
+        context.applicationContext.getSharedPreferences(
             PREF_NAME,
             Context.MODE_PRIVATE
         )
@@ -79,6 +78,10 @@ object SecureApiKeyStorage {
 
         val iv = cipher.iv
 
+        require(iv.size == GCM_IV_LENGTH) {
+            "Invalid encryption IV"
+        }
+
         val combined = ByteBuffer.allocate(
             4 + iv.size + encryptedBytes.size
         )
@@ -99,16 +102,20 @@ object SecureApiKeyStorage {
             Base64.NO_WRAP
         )
 
+        require(combined.size >= 4 + GCM_IV_LENGTH + 16) {
+            "Invalid encrypted data"
+        }
+
         val buffer = ByteBuffer.wrap(combined)
 
         val ivLength = buffer.int
 
-        require(ivLength in 1..32) {
-            "Invalid encryption data"
+        require(ivLength == GCM_IV_LENGTH) {
+            "Invalid encryption IV length"
         }
 
-        require(buffer.remaining() > ivLength) {
-            "Incomplete encryption data"
+        require(buffer.remaining() > ivLength + 15) {
+            "Incomplete encrypted data"
         }
 
         val iv = ByteArray(ivLength)
@@ -158,14 +165,25 @@ object SecureApiKeyStorage {
         context: Context,
         preferenceKey: String
     ): String? {
-        val encryptedValue = getPreferences(context)
-            .getString(preferenceKey, null)
-            ?: return null
+        val preferences = getPreferences(context)
 
-        return decrypt(encryptedValue)
+        val encryptedValue = preferences.getString(
+            preferenceKey,
+            null
+        ) ?: return null
+
+        return try {
+            decrypt(encryptedValue)
+        } catch (_: Exception) {
+            // Remove unreadable saved data.
+            // The user can enter the API key again.
+            preferences.edit()
+                .remove(preferenceKey)
+                .apply()
+
+            null
+        }
     }
-
-    // GEMINI API KEY
 
     fun saveGeminiApiKey(
         context: Context,
