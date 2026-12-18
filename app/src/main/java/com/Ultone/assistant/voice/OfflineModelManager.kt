@@ -12,9 +12,6 @@ object OfflineModelManager {
     // MODEL FILE NAMES
     // =====================================
 
-    const val GEMMA_NAME =
-        "gemma-4-E2B-it.litertlm"
-
     const val KOKORO_NAME =
         "kokoro_int8_gpu_fp16.litertlm"
 
@@ -29,9 +26,6 @@ object OfflineModelManager {
     // =====================================
     // MINIMUM FILE SIZES
     // =====================================
-
-    private const val GEMMA_MIN_SIZE =
-        2_000_000_000L
 
     private const val KOKORO_MIN_SIZE =
         250_000_000L
@@ -52,43 +46,6 @@ object OfflineModelManager {
             if (!exists()) {
                 mkdirs()
             }
-        }
-    }
-
-    // =====================================
-    // GEMMA FILE
-    // =====================================
-
-    fun getGemmaFile(
-        context: Context
-    ): File {
-
-        return File(
-            getDirectory(context, "gemma"),
-            GEMMA_NAME
-        )
-    }
-
-    fun isGemmaDownloaded(
-        context: Context
-    ): Boolean {
-
-        val file = getGemmaFile(context)
-
-        return file.exists() &&
-            file.isFile &&
-            file.length() >= GEMMA_MIN_SIZE &&
-            file.extension == "litertlm"
-    }
-
-    fun getGemmaStatus(
-        context: Context
-    ): String {
-
-        return if (isGemmaDownloaded(context)) {
-            "IMPORTED - ENGINE PENDING"
-        } else {
-            "NOT IMPORTED"
         }
     }
 
@@ -154,24 +111,6 @@ object OfflineModelManager {
     }
 
     // =====================================
-    // GEMMA IMPORT CHECK
-    // =====================================
-
-    suspend fun downloadGemma(
-        context: Context,
-        onProgress: (Int) -> Unit = {}
-    ): Boolean = withContext(Dispatchers.IO) {
-
-        val ready = isGemmaDownloaded(context)
-
-        if (ready) {
-            onProgress(100)
-        }
-
-        ready
-    }
-
-    // =====================================
     // KOKORO IMPORT CHECK
     // =====================================
 
@@ -197,7 +136,6 @@ object OfflineModelManager {
         context: Context
     ): Map<String, Any> {
 
-        val gemma = getGemmaFile(context)
         val kokoro = getKokoroModelFile(context)
 
         val legacyOnnx =
@@ -207,10 +145,6 @@ object OfflineModelManager {
             getKokoroVoiceFile(context)
 
         return mapOf(
-            "gemma_exists" to gemma.exists(),
-            "gemma_size" to gemma.length(),
-            "gemma_ready" to isGemmaDownloaded(context),
-
             "kokoro_exists" to kokoro.exists(),
             "kokoro_size" to kokoro.length(),
             "kokoro_ready" to isKokoroDownloaded(context),
@@ -218,19 +152,6 @@ object OfflineModelManager {
             "legacy_onnx_exists" to legacyOnnx.exists(),
             "legacy_voices_exists" to legacyVoices.exists()
         )
-    }
-
-    // =====================================
-    // DELETE GEMMA
-    // =====================================
-
-    fun deleteGemma(
-        context: Context
-    ): Boolean {
-
-        val file = getGemmaFile(context)
-
-        return !file.exists() || file.delete()
     }
 
     // =====================================
