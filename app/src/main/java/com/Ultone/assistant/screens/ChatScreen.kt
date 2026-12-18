@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ultone.assistant.data.AIService
 import com.ultone.assistant.data.Persona
+import com.ultone.assistant.data.SecureChatHistoryStorage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -52,7 +53,7 @@ private data class ChatMessage(
     val isUser: Boolean
 )
 
-// SAVE CHAT HISTORY
+// SAVE ENCRYPTED CHAT HISTORY
 
 private fun saveChatHistory(
     context: Context,
@@ -70,51 +71,97 @@ private fun saveChatHistory(
             )
         }
 
-        context.getSharedPreferences(
-            "ultone_chat_history",
-            Context.MODE_PRIVATE
-        ).edit()
-            .putString("chat_${persona.name}", array.toString())
-            .apply()
+        SecureChatHistoryStorage.save(
+            context,
+            persona,
+            array.toString()
+        )
 
     } catch (error: Exception) {
         error.printStackTrace()
     }
 }
 
-// LOAD CHAT HISTORY
+// LOAD AND MIGRATE CHAT HISTORY
 
 private fun loadChatHistory(
     context: Context,
     persona: Persona
 ): List<ChatMessage> {
+
+    fun parseHistory(saved: String): List<ChatMessage> {
+        val array = JSONArray(saved)
+        val result = mutableListOf<ChatMessage>()
+
+        for (i in 0 until array.length()) {
+            val item = array.getJSONObject(i)
+
+            result.add(
+                ChatMessage(
+                    text = item.optString("text", ""),
+                    isUser = item.optBoolean("isUser", false)
+                )
+            )
+        }
+
+        return result
+    }
+
     return try {
-        val saved = context.getSharedPreferences(
+
+        // First try encrypted history.
+        val secureHistory = SecureChatHistoryStorage.load(
+            context,
+            persona
+        )
+
+        if (!secureHistory.isNullOrBlank()) {
+            return parseHistory(secureHistory)
+        }
+
+        // Read old unencrypted history.
+        val oldPreferences = context.getSharedPreferences(
             "ultone_chat_history",
             Context.MODE_PRIVATE
-        ).getString("chat_${persona.name}", null)
+        )
 
-        if (saved.isNullOrBlank()) {
+        val oldKey = "chat_${persona.name}"
+
+        val oldHistory = oldPreferences.getString(
+            oldKey,
+            null
+        )
+
+        if (oldHistory.isNullOrBlank()) {
             emptyList()
         } else {
-            val array = JSONArray(saved)
-            val result = mutableListOf<ChatMessage>()
 
-            for (i in 0 until array.length()) {
-                val item = array.getJSONObject(i)
+            val oldMessages = parseHistory(oldHistory)
 
-                result.add(
-                    ChatMessage(
-                        text = item.optString("text", ""),
-                        isUser = item.optBoolean("isUser", false)
-                    )
-                )
+            // Save old history in encrypted storage.
+            SecureChatHistoryStorage.save(
+                context,
+                persona,
+                oldHistory
+            )
+
+            // Verify encrypted data before removing old data.
+            val verified = SecureChatHistoryStorage.load(
+                context,
+                persona
+            )
+
+            if (verified == oldHistory) {
+                oldPreferences.edit()
+                    .remove(oldKey)
+                    .apply()
             }
 
-            result
+            oldMessages
         }
 
     } catch (error: Exception) {
+        error.printStackTrace()
         emptyList()
     }
 }
@@ -332,7 +379,7 @@ fun ChatScreen(
         }
     }
 
-    // SEND TEXT THROUGH NORMAL GEMINI API
+    // SEND TEXT THROUGH GEMINI API
 
     fun sendTextMessage() {
 
@@ -418,7 +465,7 @@ fun ChatScreen(
         }
     }
 
-    // SEND IMAGE USING NORMAL GEMINI API
+    // SEND IMAGE USING GEMINI API
 
     fun sendImageMessage() {
 
