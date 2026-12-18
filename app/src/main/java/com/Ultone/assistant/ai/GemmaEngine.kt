@@ -237,7 +237,7 @@ class GemmaEngine(context: Context) {
                         prompt.trim()
                     )
 
-                response.text.trim()
+                response.toString().trim()
 
             } catch (error: Exception) {
 
