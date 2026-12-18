@@ -33,6 +33,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ultone.assistant.data.AIConversationMessage
 import com.ultone.assistant.data.AIService
 import com.ultone.assistant.data.Persona
 import com.ultone.assistant.data.SecureChatHistoryStorage
@@ -164,6 +165,23 @@ private fun loadChatHistory(
         error.printStackTrace()
         emptyList()
     }
+}
+
+// PREPARE RECENT CONVERSATION FOR GEMINI
+
+private fun getConversationContext(
+    messages: List<ChatMessage>
+): List<AIConversationMessage> {
+
+    return messages
+        .filter { it.text.isNotBlank() }
+        .takeLast(10)
+        .map {
+            AIConversationMessage(
+                text = it.text,
+                isUser = it.isUser
+            )
+        }
 }
 
 @Composable
@@ -389,6 +407,11 @@ fun ChatScreen(
             return
         }
 
+        // CAPTURE PREVIOUS MESSAGES BEFORE ADDING CURRENT MESSAGE.
+        val conversationHistory = getConversationContext(
+            messages.toList()
+        )
+
         messages.add(
             ChatMessage(userText, true)
         )
@@ -415,6 +438,7 @@ fun ChatScreen(
                     context = context,
                     message = userText,
                     persona = selectedPersona,
+                    conversationHistory = conversationHistory,
                     onCallCreated = { call ->
                         activeImageCall.set(call)
                     }
@@ -475,6 +499,11 @@ fun ChatScreen(
 
         if (isSending) return
 
+        // CAPTURE PREVIOUS MESSAGES BEFORE ADDING CURRENT IMAGE MESSAGE.
+        val conversationHistory = getConversationContext(
+            messages.toList()
+        )
+
         val displayText = buildString {
 
             if (userText.isNotBlank()) {
@@ -519,6 +548,7 @@ fun ChatScreen(
                     persona = selectedPersona,
                     imageBytes = imageBytes,
                     imageMimeType = imageMime,
+                    conversationHistory = conversationHistory,
                     onCallCreated = { call ->
                         activeImageCall.set(call)
                     }
