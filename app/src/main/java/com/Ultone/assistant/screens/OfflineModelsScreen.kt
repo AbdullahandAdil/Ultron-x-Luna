@@ -3,37 +3,14 @@ package com.ultone.assistant.screens
 
 import android.os.Handler
 import android.os.Looper
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
 import com.ultone.assistant.voice.OfflineModelManager
 import com.ultone.assistant.voice.WhisperModelManager
 import kotlinx.coroutines.Dispatchers
@@ -50,75 +27,33 @@ fun OfflineModelsScreen(
         Handler(Looper.getMainLooper())
     }
 
-    var whisperProgress by remember {
-        mutableIntStateOf(0)
-    }
-    var gemmaProgress by remember {
-        mutableIntStateOf(0)
-    }
-    var kokoroProgress by remember {
-        mutableIntStateOf(0)
-    }
+    var whisperProgress by remember { mutableIntStateOf(0) }
+    var kokoroProgress by remember { mutableIntStateOf(0) }
 
-    var whisperBusy by remember {
-        mutableStateOf(false)
-    }
-    var gemmaBusy by remember {
-        mutableStateOf(false)
-    }
-    var kokoroBusy by remember {
-        mutableStateOf(false)
-    }
+    var whisperBusy by remember { mutableStateOf(false) }
+    var kokoroBusy by remember { mutableStateOf(false) }
 
-    var whisperDownloaded by remember {
-        mutableStateOf(false)
-    }
-    var whisperLoaded by remember {
-        mutableStateOf(false)
-    }
-    var gemmaDownloaded by remember {
-        mutableStateOf(false)
-    }
-    var kokoroDownloaded by remember {
-        mutableStateOf(false)
-    }
+    var whisperDownloaded by remember { mutableStateOf(false) }
+    var whisperLoaded by remember { mutableStateOf(false) }
+    var kokoroDownloaded by remember { mutableStateOf(false) }
 
-    var whisperStatus by remember {
-        mutableStateOf("Checking model...")
-    }
-    var gemmaStatus by remember {
-        mutableStateOf("Checking model...")
-    }
-    var kokoroStatus by remember {
-        mutableStateOf("Checking model...")
-    }
+    var whisperStatus by remember { mutableStateOf("Checking model...") }
+    var kokoroStatus by remember { mutableStateOf("Checking model...") }
 
-    var whisperError by remember {
-        mutableStateOf("")
-    }
-    var gemmaError by remember {
-        mutableStateOf("")
-    }
-    var kokoroError by remember {
-        mutableStateOf("")
-    }
+    var whisperError by remember { mutableStateOf("") }
+    var kokoroError by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             val w = WhisperModelManager.isModelDownloaded(context)
-            val g = OfflineModelManager.isGemmaDownloaded(context)
             val k = OfflineModelManager.isKokoroDownloaded(context)
 
             withContext(Dispatchers.Main) {
                 whisperDownloaded = w
-                gemmaDownloaded = g
                 kokoroDownloaded = k
 
                 whisperStatus =
                     if (w) "Model downloaded" else "Not downloaded"
-
-                gemmaStatus =
-                    if (g) "Downloaded" else "Not downloaded"
 
                 kokoroStatus =
                     if (k) "Downloaded and verified" else "Not downloaded"
@@ -146,7 +81,7 @@ fun OfflineModelsScreen(
                 Spacer(modifier = Modifier.width(12.dp))
 
                 Text(
-                    text = "Offline AI Models",
+                    text = "Offline Voice Models",
                     fontSize = 22.sp,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -155,12 +90,14 @@ fun OfflineModelsScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Download and manage your offline AI models.",
+                text = "Download and manage your offline voice models.",
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Spacer(modifier = Modifier.height(20.dp))
+
+            // WHISPER STT
 
             ModelCard(
                 name = "Whisper",
@@ -227,57 +164,7 @@ fun OfflineModelsScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            ModelCard(
-                name = "Gemma",
-                category = "Language Model (LLM)",
-                description = "Text understanding aur AI responses ke liye.",
-                size = "Approx. 2.8 GB minimum",
-                status = gemmaStatus,
-                progress = gemmaProgress,
-                busy = gemmaBusy,
-                downloaded = gemmaDownloaded,
-                error = gemmaError,
-                buttonText = if (gemmaBusy) {
-                    "Downloading..."
-                } else if (gemmaDownloaded) {
-                    "Downloaded"
-                } else {
-                    "Download Model"
-                },
-                onClick = {
-                    if (gemmaBusy || gemmaDownloaded) return@ModelCard
-
-                    scope.launch {
-                        gemmaBusy = true
-                        gemmaError = ""
-                        gemmaProgress = 0
-                        gemmaStatus = "Downloading..."
-
-                        try {
-                            val success =
-                                OfflineModelManager.downloadGemma(context) {
-                                    mainHandler.post {
-                                        gemmaProgress = it
-                                    }
-                                }
-
-                            if (!success) {
-                                throw Exception("Gemma download failed")
-                            }
-
-                            gemmaDownloaded = true
-                            gemmaStatus = "Downloaded and checked"
-                        } catch (e: Exception) {
-                            gemmaStatus = "Download failed"
-                            gemmaError = e.message ?: "Unknown error"
-                        } finally {
-                            gemmaBusy = false
-                        }
-                    }
-                }
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
+            // KOKORO TTS
 
             ModelCard(
                 name = "Kokoro",
@@ -332,8 +219,7 @@ fun OfflineModelsScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             Text(
-                text = "Note: Gemma and Kokoro download managers are ready, " +
-                    "but their inference engines are not integrated yet.",
+                text = "Whisper speech recognition aur Kokoro voice generation ke liye hain. Dono offline voice models hain.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
