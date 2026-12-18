@@ -38,7 +38,6 @@ fun GeminiApiSetupScreen(
 ) {
     val context = LocalContext.current
     val gold = Color(0xFFD9AE50)
-    val gemmaAccent = Color(0xFF35C9E8)
     val kokoroAccent = Color(0xFFB58AFF)
     val scope = rememberCoroutineScope()
 
@@ -46,7 +45,6 @@ fun GeminiApiSetupScreen(
     var showKey by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
 
-    var gemmaStatus by remember { mutableStateOf("NOT IMPORTED") }
     var kokoroStatus by remember { mutableStateOf("NOT IMPORTED") }
     var whisperStatus by remember { mutableStateOf("NOT DOWNLOADED") }
 
@@ -54,34 +52,7 @@ fun GeminiApiSetupScreen(
     var whisperBusy by remember { mutableStateOf(false) }
     var importBusy by remember { mutableStateOf(false) }
 
-    var gemmaFileCount by remember { mutableIntStateOf(0) }
     var kokoroFileCount by remember { mutableIntStateOf(0) }
-
-    val gemmaPicker =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.OpenMultipleDocuments()
-        ) { uris ->
-            if (uris.isNotEmpty()) {
-                scope.launch {
-                    importBusy = true
-                    gemmaStatus = "IMPORTING..."
-
-                    val result = ModelFileImporter.importFiles(
-                        context, "gemma", uris
-                    )
-
-                    gemmaStatus = if (result.success) {
-                        gemmaFileCount = result.importedFiles.size
-                        "IMPORTED - ENGINE PENDING"
-                    } else {
-                        errorMessage = result.message
-                        "IMPORT FAILED"
-                    }
-
-                    importBusy = false
-                }
-            }
-        }
 
     val kokoroPicker =
         rememberLauncherForActivityResult(
@@ -135,18 +106,10 @@ fun GeminiApiSetupScreen(
         }
 
     LaunchedEffect(Unit) {
-        val gemmaFiles =
-            ModelFileImporter.getImportedFiles(context, "gemma")
-
         val kokoroFiles =
             ModelFileImporter.getImportedFiles(context, "kokoro")
 
-        gemmaFileCount = gemmaFiles.size
         kokoroFileCount = kokoroFiles.size
-
-        if (gemmaFiles.isNotEmpty()) {
-            gemmaStatus = "IMPORTED - ENGINE PENDING"
-        }
 
         if (kokoroFiles.isNotEmpty()) {
             kokoroStatus = "IMPORTED - ENGINE PENDING"
@@ -237,7 +200,7 @@ fun GeminiApiSetupScreen(
         Spacer(Modifier.height(8.dp))
 
         Text(
-            "Ultron x Luna ko online aur offline AI se connect karo.",
+            "Ultron x Luna ko Gemini AI aur offline voice models se connect karo.",
             color = AppColors.TextSecondary,
             fontSize = 12.sp
         )
@@ -312,12 +275,12 @@ fun GeminiApiSetupScreen(
 
         Spacer(Modifier.height(28.dp))
 
-        SectionHeading("OFFLINE AI MODELS", gold)
+        SectionHeading("OFFLINE VOICE MODELS", gold)
 
         Spacer(Modifier.height(6.dp))
 
         Text(
-            "Pehle se downloaded files import karo ya model download karo. Imported files app ke private storage mein rahengi.",
+            "Whisper aur Kokoro ki model files import karo. Imported files app ke private storage mein rahengi.",
             color = AppColors.TextSecondary,
             fontSize = 11.sp,
             modifier = Modifier.fillMaxWidth()
@@ -325,36 +288,7 @@ fun GeminiApiSetupScreen(
 
         Spacer(Modifier.height(18.dp))
 
-        // GEMMA CARD
-
-        ModelCard(
-            title = "Gemma 4 E2B",
-            subtitle = "OFFLINE INTELLIGENCE",
-            description = "Ultron x Luna ka local AI brain. Internet ke bina text understanding aur response ke liye.",
-            symbol = "✦",
-            accent = gemmaAccent,
-            status = gemmaStatus,
-            detail = if (gemmaFileCount > 0) {
-                "$gemmaFileCount file(s) imported"
-            } else {
-                "Apni Gemma model files select karo"
-            },
-            feature = "LOCAL AI BRAIN",
-            downloadAction = {
-                openDownloadPage(
-                    context,
-                    "https://huggingface.co/models?search=gemma-4-E2B-it"
-                )
-            },
-            importAction = {
-                gemmaPicker.launch(arrayOf("*/*"))
-            },
-            enabled = !importBusy && !whisperBusy
-        )
-
-        Spacer(Modifier.height(16.dp))
-
-        // KOKORO CARD
+        // KOKORO TTS CARD
 
         ModelCard(
             title = "Kokoro TTS",
@@ -383,7 +317,7 @@ fun GeminiApiSetupScreen(
 
         Spacer(Modifier.height(16.dp))
 
-        // WHISPER CARD
+        // WHISPER STT CARD
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -480,7 +414,7 @@ fun GeminiApiSetupScreen(
         Spacer(Modifier.height(16.dp))
 
         Text(
-            "Gemma aur Kokoro files import hongi, lekin unke inference engines abhi integrate hone baaki hain. Whisper native engine test pass ho chuka hai.",
+            "Whisper speech recognition aur Kokoro voice generation ke liye hain. Gemini ULTRON aur LUNA ka online AI brain hai.",
             color = AppColors.TextSecondary,
             fontSize = 11.sp,
             lineHeight = 17.sp,
