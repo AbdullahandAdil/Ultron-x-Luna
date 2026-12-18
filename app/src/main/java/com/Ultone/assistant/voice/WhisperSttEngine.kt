@@ -8,12 +8,8 @@ import kotlinx.coroutines.withContext
 /**
  * Whisper STT Engine
  *
- * Connects the Whisper native model with
- * the existing microphone streaming controller.
- *
- * Audio:
- * Microphone -> AudioRecord -> PCM 16kHz
- * -> WhisperNative -> Recognized text
+ * Connects Whisper native model with
+ * microphone streaming controller.
  *
  * Partial text:
  * Continuously updated transcription.
@@ -36,7 +32,8 @@ class WhisperSttEngine(
         WhisperStreamingController? = null
 
     @Volatile
-    private var modelReady = false
+    private var modelReady =
+        WhisperNative.isModelLoaded()
 
     @Volatile
     private var released = false
@@ -56,10 +53,16 @@ class WhisperSttEngine(
 
                 onStatus("Whisper model loading...")
 
+                // Already loaded by MainActivity:
+                // avoid unnecessary native reload.
                 val loaded =
-                    WhisperModelManager.loadModel(
-                        appContext
-                    )
+                    if (WhisperNative.isModelLoaded()) {
+                        true
+                    } else {
+                        WhisperModelManager.loadModel(
+                            appContext
+                        )
+                    }
 
                 modelReady = loaded
 
@@ -79,14 +82,15 @@ class WhisperSttEngine(
 
             } catch (error: Exception) {
 
-                modelReady = false
+                modelReady =
+                    WhisperNative.isModelLoaded()
 
                 onError(
                     error.message
                         ?: "Whisper model loading error."
                 )
 
-                false
+                modelReady
             }
         }
 
@@ -108,10 +112,10 @@ class WhisperSttEngine(
             return
         }
 
-        if (
-            !modelReady ||
-            !WhisperNative.isModelLoaded()
-        ) {
+        // Native model state is authoritative.
+        modelReady = WhisperNative.isModelLoaded()
+
+        if (!modelReady) {
 
             onError(
                 "Pehle Whisper model load karo."
@@ -158,7 +162,6 @@ class WhisperSttEngine(
 
             context = appContext,
 
-            // Continuously updated partial text
             onPartialText = { text ->
 
                 if (
@@ -183,7 +186,6 @@ class WhisperSttEngine(
                 }
             },
 
-            // Complete utterance after silence
             onFinalText = { text ->
 
                 if (
@@ -217,7 +219,7 @@ class WhisperSttEngine(
     }
 
     // =====================================
-    // GET CURRENT RECOGNIZED TEXT
+    // CURRENT RECOGNIZED TEXT
     // =====================================
 
     fun getCurrentText(): String {
@@ -249,9 +251,9 @@ class WhisperSttEngine(
 
     fun isModelReady(): Boolean {
 
-        return !released &&
-            modelReady &&
-            WhisperNative.isModelLoaded()
+        modelReady = WhisperNative.isModelLoaded()
+
+        return !released && modelReady
     }
 
     // =====================================
