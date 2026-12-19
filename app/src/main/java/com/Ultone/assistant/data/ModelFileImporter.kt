@@ -16,8 +16,11 @@ object ModelFileImporter {
     private const val WHISPER_NAME =
         "ggml-small-q8_0.bin"
 
-    private const val KOKORO_NAME =
+    private const val KOKORO_GPU_NAME =
         "kokoro_int8_gpu_fp16.litertlm"
+
+    private const val KOKORO_CPU_NAME =
+        "kokoro_int8_fp16.litertlm"
 
     private const val WHISPER_MIN_SIZE =
         200_000_000L
@@ -46,10 +49,8 @@ object ModelFileImporter {
 
         val key = model.lowercase()
 
-        val expectedName = when (key) {
-            "whisper" -> WHISPER_NAME
-            "kokoro" -> KOKORO_NAME
-            else -> return@withContext ImportResult(
+        if (key != "whisper" && key != "kokoro") {
+            return@withContext ImportResult(
                 false,
                 "Unknown model: $model"
             )
@@ -62,6 +63,42 @@ object ModelFileImporter {
             )
         }
 
+        val name = getFileName(context, uris.first())
+
+        val expectedName = when (key) {
+            "whisper" -> WHISPER_NAME
+
+            "kokoro" -> {
+                when (name) {
+                    KOKORO_GPU_NAME -> KOKORO_GPU_NAME
+                    KOKORO_CPU_NAME -> KOKORO_CPU_NAME
+
+                    else -> return@withContext ImportResult(
+                        false,
+                        "Galat Kokoro file select hui.\n" +
+                            "Allowed files:\n" +
+                            "$KOKORO_GPU_NAME\n" +
+                            "$KOKORO_CPU_NAME\n" +
+                            "Selected: $name"
+                    )
+                }
+            }
+
+            else -> return@withContext ImportResult(
+                false,
+                "Unknown model: $model"
+            )
+        }
+
+        if (name != expectedName) {
+            return@withContext ImportResult(
+                false,
+                "Galat file select hui.\n" +
+                    "Expected: $expectedName\n" +
+                    "Selected: $name"
+            )
+        }
+
         val directory = when (key) {
             "whisper" ->
                 File(context.filesDir, "whisper")
@@ -69,7 +106,7 @@ object ModelFileImporter {
             else ->
                 File(
                     context.filesDir,
-                    "offline_models/$key"
+                    "offline_models/kokoro"
                 )
         }
 
@@ -77,15 +114,6 @@ object ModelFileImporter {
             return@withContext ImportResult(
                 false,
                 "Model folder create nahi hua."
-            )
-        }
-
-        val name = getFileName(context, uris.first())
-
-        if (name != expectedName) {
-            return@withContext ImportResult(
-                false,
-                "Galat file select hui.\nExpected: $expectedName\nSelected: $name"
             )
         }
 
@@ -118,7 +146,8 @@ object ModelFileImporter {
                 else -> KOKORO_MIN_SIZE
             }
 
-            if (!temp.exists() ||
+            if (
+                !temp.exists() ||
                 temp.length() < minimumSize
             ) {
                 temp.delete()
@@ -129,8 +158,12 @@ object ModelFileImporter {
                 )
             }
 
-            // Replace old file only after copying completes.
-            if (destination.exists() && !destination.delete()) {
+            // Replace only the matching model file.
+            // The other Kokoro model remains untouched.
+            if (
+                destination.exists() &&
+                !destination.delete()
+            ) {
                 temp.delete()
 
                 return@withContext ImportResult(
@@ -144,7 +177,8 @@ object ModelFileImporter {
                 temp.delete()
             }
 
-            if (!destination.exists() ||
+            if (
+                !destination.exists() ||
                 destination.length() < minimumSize
             ) {
                 return@withContext ImportResult(
@@ -173,10 +207,19 @@ object ModelFileImporter {
                     Context.MODE_PRIVATE
                 )
 
+            // Preserve previously imported model paths.
+            val existingFiles =
+                preferences.getStringSet(
+                    "${key}_files",
+                    emptySet()
+                )?.toMutableSet() ?: mutableSetOf()
+
+            existingFiles.add(destination.absolutePath)
+
             preferences.edit()
                 .putStringSet(
                     "${key}_files",
-                    setOf(destination.absolutePath)
+                    existingFiles
                 )
                 .apply()
 
@@ -185,7 +228,7 @@ object ModelFileImporter {
                     "Whisper imported and loaded successfully."
 
                 else ->
-                    "Kokoro LiteRT-LM model imported. TTS engine integration pending."
+                    "Kokoro model imported successfully: $expectedName"
             }
 
             ImportResult(
