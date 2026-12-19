@@ -38,18 +38,31 @@ class KokoroTtsEngine(context: Context) {
         const val ULTRON_VOICE = "hm_omega"
         const val LUNA_VOICE = "hf_alpha"
 
-        private const val SAMPLE_RATE = 24000
+        private const val KOKORO_MIN_SIZE = 250_000_000L
     }
 
     // =====================================
-    // MODEL FILE
+    // MODEL FILES
     // =====================================
 
-    private fun getModelFile(): File {
+    private fun getCpuModelFile(): File {
+        return File(
+            appContext.filesDir,
+            "offline_models/kokoro/kokoro_int8_fp16.litertlm"
+        )
+    }
+
+    private fun getGpuModelFile(): File {
         return File(
             appContext.filesDir,
             "offline_models/kokoro/kokoro_int8_gpu_fp16.litertlm"
         )
+    }
+
+    private fun isValidModel(file: File): Boolean {
+        return file.exists() &&
+            file.isFile &&
+            file.length() >= KOKORO_MIN_SIZE
     }
 
     // =====================================
@@ -109,7 +122,7 @@ class KokoroTtsEngine(context: Context) {
 
     // =====================================
     // LOAD MODEL
-    // GPU FIRST, CPU FALLBACK
+    // CPU MODEL FIRST, GPU MODEL FALLBACK
     // =====================================
 
     suspend fun loadModel(): Boolean =
@@ -121,39 +134,21 @@ class KokoroTtsEngine(context: Context) {
                     return@withContext true
                 }
 
-                val model = getModelFile()
-
-                if (
-                    !model.exists() ||
-                    !model.isFile ||
-                    model.length() < 250_000_000L
-                ) {
-                    throw IllegalStateException(
-                        "Kokoro model missing. Import the .litertlm file first."
-                    )
-                }
-
                 releaseInternal()
 
-                try {
-                    val gpuEngine = createEngine(
-                        model = model,
-                        delegate = Delegate.GPU
-                    )
+                val cpuModel = getCpuModelFile()
+                val gpuModel = getGpuModelFile()
 
-                    tts = gpuEngine
-                    ready = true
-                    stopped = false
+                var cpuError: Exception? = null
+                var gpuError: Exception? = null
 
-                    return@withContext true
-
-                } catch (gpuError: Exception) {
-
-                    releaseInternal()
+                // First try the CPU-compatible model
+                // with CPU delegate only.
+                if (isValidModel(cpuModel)) {
 
                     try {
                         val cpuEngine = createEngine(
-                            model = model,
+                            model = cpuModel,
                             delegate = Delegate.CPU
                         )
 
@@ -163,18 +158,55 @@ class KokoroTtsEngine(context: Context) {
 
                         return@withContext true
 
-                    } catch (cpuError: Exception) {
-
+                    } catch (error: Exception) {
+                        cpuError = error
                         releaseInternal()
-
-                        throw IllegalStateException(
-                            "Kokoro loading failed on both delegates. " +
-                                "GPU error: ${gpuError.message}. " +
-                                "CPU error: ${cpuError.message}",
-                            cpuError
-                        )
                     }
                 }
+
+                // If CPU model is unavailable or fails,
+                // try the GPU model with GPU delegate only.
+                if (isValidModel(gpuModel)) {
+
+                    try {
+                        val gpuEngine = createEngine(
+                            model = gpuModel,
+                            delegate = Delegate.GPU
+                        )
+
+                        tts = gpuEngine
+                        ready = true
+                        stopped = false
+
+                        return@withContext true
+
+                    } catch (error: Exception) {
+                        gpuError = error
+                        releaseInternal()
+                    }
+                }
+
+                val cpuMessage =
+                    cpuError?.message
+                        ?: if (isValidModel(cpuModel)) {
+                            "CPU model loading failed."
+                        } else {
+                            "CPU model not imported."
+                        }
+
+                val gpuMessage =
+                    gpuError?.message
+                        ?: if (isValidModel(gpuModel)) {
+                            "GPU model loading failed."
+                        } else {
+                            "GPU model not imported."
+                        }
+
+                throw IllegalStateException(
+                    "Kokoro loading failed.\n" +
+                        "CPU: $cpuMessage\n" +
+                        "GPU: $gpuMessage"
+                )
             }
         }
 
@@ -255,7 +287,6 @@ class KokoroTtsEngine(context: Context) {
 
     // =====================================
     // PLAY AUDIO
-    // IMPROVED BUFFER + PLAYBACK DRAIN
     // =====================================
 
     private suspend fun playAudio(
@@ -282,7 +313,7 @@ class KokoroTtsEngine(context: Context) {
             )
         }
 
-        // Keep approximately two seconds of audio buffered.
+        // Approximately two seconds of audio buffer.
         val largerBuffer = sampleRate * 4 * 2
 
         val track = AudioTrack.Builder()
@@ -322,7 +353,6 @@ class KokoroTtsEngine(context: Context) {
 
             var offset = 0
 
-            // Write all generated samples.
             while (
                 offset < samples.size &&
                 !stopped
@@ -350,17 +380,15 @@ class KokoroTtsEngine(context: Context) {
                 offset += written
             }
 
-            // IMPORTANT:
-            // Writing samples does not mean playback is complete.
-            // Wait until the phone has actually played every sample.
+            // Wait until all samples are actually played.
             while (
                 !stopped &&
-                track.playbackHeadPosition.toLong() < samples.size.toLong()
+                track.playbackHeadPosition.toLong() <
+                    samples.size.toLong()
             ) {
                 delay(10)
             }
 
-            // Stop only after playback has finished.
             if (!stopped) {
                 track.stop()
             }
@@ -368,10 +396,15 @@ class KokoroTtsEngine(context: Context) {
         } finally {
 
             try {
-                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                if (
+                    track.playState ==
+                    AudioTrack.PLAYSTATE_PLAYING
+                ) {
                     track.pause()
                 }
+
                 track.flush()
+
             } catch (_: Exception) {
             }
 
