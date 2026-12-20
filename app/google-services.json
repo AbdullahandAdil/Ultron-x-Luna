@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "254758075339",
+    "project_id": "ultron-x-luna",
+    "storage_bucket": "ultron-x-luna.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:254758075339:android:83d1ca5b461db0063d944e",
+        "android_client_info": {
+          "package_name": "com.ultone.assistant"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBWL0Y3LyIeH6EFGlsXesmzA2GXxNWzI0A"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
