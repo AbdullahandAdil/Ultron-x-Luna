@@ -1,3 +1,4 @@
+
 package com.ultone.assistant.voice
 
 import android.Manifest
@@ -161,7 +162,7 @@ class VoiceAssistantController(
         usingWhisper = false
         fallbackActivated = false
 
-        onStatus("Starting ${persona.displayName} Live Voice...")
+        onStatus("Connecting to Gemini Live...")
 
         Log.i(TAG, "Starting Gemini Live for ${persona.displayName}")
 
@@ -189,19 +190,21 @@ class VoiceAssistantController(
 
             } catch (error: Exception) {
 
-                Log.e(TAG, "Gemini Live failed; activating fallback", error)
+                Log.e(TAG, "Gemini Live connection failed", error)
 
                 if (!isRunning || isDestroyed) {
                     return@launch
                 }
 
                 liveActive = false
+                usingWhisper = false
 
-                onStatus(
-                    "Gemini Live unavailable. Switching to backup voice..."
-                )
+                val reason = error.message
+                    ?: error.javaClass.simpleName
 
-                startFallbackVoice()
+                onStatus("Gemini Live connection failed: $reason")
+
+                Log.e(TAG, "Backup voice is disabled for this test")
             }
         }
     }
