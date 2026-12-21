@@ -5,6 +5,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -100,6 +101,19 @@ dependencies {
     // Kokoro Text-to-Speech - MediaPipe
     implementation(
         "com.google.mediapipe:tasks-audio:latest.release"
+    )
+
+    // Firebase Android BoM
+    implementation(
+        platform("com.google.firebase:firebase-bom:35.3.0")
+    )
+
+    // Firebase AI Logic - Gemini Live
+    implementation("com.google.firebase:firebase-ai")
+
+    // App Check Debug Provider (debug builds only)
+    debugImplementation(
+        "com.google.firebase:firebase-appcheck-debug"
     )
 
     // Debug
