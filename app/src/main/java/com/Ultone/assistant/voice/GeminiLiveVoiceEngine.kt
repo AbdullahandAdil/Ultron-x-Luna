@@ -16,6 +16,9 @@ import com.google.firebase.ai.type.Voice
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.liveGenerationConfig
 import com.ultone.assistant.data.Persona
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 @OptIn(PublicPreviewAPI::class)
 class GeminiLiveVoiceEngine(
@@ -43,14 +46,17 @@ class GeminiLiveVoiceEngine(
     private fun getSystemPrompt(): String {
         return when (persona) {
             Persona.ULTRON -> """
-                You are ULTRON, a male personal AI assistant.
+                You are ULTRON, a young male personal AI assistant.
 
                 PERSONALITY:
                 Professional, intelligent, disciplined,
                 calm, confident and helpful.
 
                 VOICE:
-                Use a deep, mature, natural male voice.
+                Use a natural, youthful male voice.
+                Sound young, clear and energetic.
+                Do not sound old or overly mature.
+                Keep a confident but natural tone.
 
                 CONVERSATION:
                 Speak naturally and clearly.
@@ -61,14 +67,17 @@ class GeminiLiveVoiceEngine(
             """.trimIndent()
 
             Persona.LUNA -> """
-                You are LUNA, a female personal AI assistant.
+                You are LUNA, a young female personal AI assistant.
 
                 PERSONALITY:
                 Friendly, caring, intelligent,
                 warm and supportive.
 
                 VOICE:
-                Use a soft, gentle, natural female voice.
+                Use a natural, youthful female voice.
+                Sound young, soft and clear.
+                Do not sound old or overly mature.
+                Keep a gentle but natural tone.
 
                 CONVERSATION:
                 Speak naturally and clearly.
@@ -137,10 +146,13 @@ class GeminiLiveVoiceEngine(
             Log.w(TAG, "Audio stop warning", error)
         }
 
-        try {
-            session.close()
-        } catch (error: Exception) {
-            Log.w(TAG, "Session close warning", error)
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                session.close()
+                Log.d(TAG, "Live session closed")
+            } catch (error: Exception) {
+                Log.w(TAG, "Session close warning", error)
+            }
         }
 
         onStatus("Live Voice Stopped")
