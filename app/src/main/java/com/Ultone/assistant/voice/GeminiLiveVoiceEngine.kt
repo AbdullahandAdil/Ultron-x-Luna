@@ -1,3 +1,4 @@
+
 package com.ultone.assistant.voice
 
 import android.Manifest
@@ -132,9 +133,12 @@ class GeminiLiveVoiceEngine(
 
             onStatus("Connected. Starting microphone...")
 
-            session.startAudioConversation()
+            // Enable speaking over and interrupting assistant replies.
+            session.startAudioConversation(
+                enableInterruptions = true
+            )
 
-            Log.i(TAG, "Audio conversation started successfully")
+            Log.i(TAG, "Audio conversation started with interruptions enabled")
 
             onStatus("${persona.displayName} Live Voice Active")
 
