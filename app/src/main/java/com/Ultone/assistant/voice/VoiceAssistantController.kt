@@ -1,4 +1,3 @@
-
 package com.ultone.assistant.voice
 
 import android.Manifest
@@ -6,7 +5,14 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import com.ultone.assistant.data.Persona
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class VoiceAssistantController(
     context: Context,
@@ -16,9 +22,16 @@ class VoiceAssistantController(
     private val onWakeWord: (String) -> Unit
 ) {
 
-    private val appContext = context.applicationContext
+    companion object {
+        private const val TAG = "VoiceAssistantController"
+    }
 
+    private val appContext = context.applicationContext
     private val handler = Handler(Looper.getMainLooper())
+
+    private val controllerScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate
+    )
 
     private var isRunning = false
     private var isDestroyed = false
@@ -26,8 +39,21 @@ class VoiceAssistantController(
 
     private var usingWhisper = false
     private var fallbackActivated = false
+    private var liveActive = false
 
     private var currentLanguage = "en-US"
+
+    private var liveStartJob: kotlinx.coroutines.Job? = null
+
+    private val liveEngine = GeminiLiveVoiceEngine(
+        context = appContext,
+        persona = persona,
+        onStatus = { status ->
+            if (isRunning && !isDestroyed) {
+                onStatus(status)
+            }
+        }
+    )
 
     private val voiceAssistant = VoiceAssistant(
         onWakeWordDetected = { name ->
@@ -44,15 +70,12 @@ class VoiceAssistantController(
     private val whisperEngine = WhisperSttEngine(
         context = appContext,
 
-        // Partial transcript sirf display/status ke liye hai.
-        // Isse command execute nahi hogi.
         onText = { text ->
             if (isRunning && !isDestroyed && usingWhisper) {
                 onStatus("Listening: $text")
             }
         },
 
-        // Whisper error par Android recognizer fallback chalega.
         onError = { error ->
             handler.post {
                 if (isRunning && !isDestroyed && usingWhisper) {
@@ -67,7 +90,6 @@ class VoiceAssistantController(
             }
         },
 
-        // Sirf final transcript VoiceAssistant ko milega.
         onFinalText = { finalText ->
             if (
                 isRunning &&
@@ -87,7 +109,8 @@ class VoiceAssistantController(
             if (
                 isRunning &&
                 !isDestroyed &&
-                !usingWhisper
+                !usingWhisper &&
+                !liveActive
             ) {
                 voiceAssistant.processSpeech(result)
                 restartListening()
@@ -98,7 +121,8 @@ class VoiceAssistantController(
             if (
                 isRunning &&
                 !isDestroyed &&
-                !usingWhisper
+                !usingWhisper &&
+                !liveActive
             ) {
                 onStatus(error)
 
@@ -133,24 +157,75 @@ class VoiceAssistantController(
         currentLanguage = language
 
         isRunning = true
+        liveActive = false
+        usingWhisper = false
         fallbackActivated = false
 
-        // Whisper model available hai to use primary engine banao.
+        onStatus("Starting ${persona.displayName} Live Voice...")
+
+        Log.i(TAG, "Starting Gemini Live for ${persona.displayName}")
+
+        liveStartJob = controllerScope.launch {
+
+            try {
+                liveEngine.start()
+
+                if (!isRunning || isDestroyed) {
+                    liveEngine.stop()
+                    return@launch
+                }
+
+                liveActive = true
+                usingWhisper = false
+
+                Log.i(TAG, "Gemini Live started successfully")
+
+                onStatus("${persona.displayName} Live Voice Active")
+
+            } catch (error: CancellationException) {
+
+                Log.i(TAG, "Gemini Live startup cancelled")
+                throw error
+
+            } catch (error: Exception) {
+
+                Log.e(TAG, "Gemini Live failed; activating fallback", error)
+
+                if (!isRunning || isDestroyed) {
+                    return@launch
+                }
+
+                liveActive = false
+
+                onStatus(
+                    "Gemini Live unavailable. Switching to backup voice..."
+                )
+
+                startFallbackVoice()
+            }
+        }
+    }
+
+    private fun startFallbackVoice() {
+
+        if (!isRunning || isDestroyed) return
+
+        fallbackActivated = true
+
+        Log.i(TAG, "Starting fallback voice system")
+
         if (whisperEngine.isModelReady()) {
 
             usingWhisper = true
 
             onStatus(
-                "Starting Whisper for ${persona.displayName}..."
+                "Using Whisper backup for ${persona.displayName}..."
             )
 
             whisperEngine.startListening(currentLanguage)
 
             return
         }
-
-        // Whisper model unavailable ho to Android fallback.
-        usingWhisper = false
 
         startAndroidFallback()
     }
@@ -160,6 +235,7 @@ class VoiceAssistantController(
         if (!isRunning || isDestroyed) return
 
         usingWhisper = false
+        liveActive = false
 
         if (!isInitialized) {
 
@@ -177,7 +253,7 @@ class VoiceAssistantController(
         }
 
         onStatus(
-            "Android speech recognition active for ${persona.displayName}"
+            "Android speech recognition backup active for ${persona.displayName}"
         )
 
         speechController.startListening(currentLanguage)
@@ -197,17 +273,11 @@ class VoiceAssistantController(
         fallbackActivated = true
         usingWhisper = false
 
-        onStatus(
-            "Whisper unavailable: $error"
-        )
+        onStatus("Whisper unavailable: $error")
 
-        // Whisper microphone session release karo.
-        // Shared native model unload nahi hoga.
         whisperEngine.releaseSession()
 
-        onStatus(
-            "Using Android speech recognition fallback."
-        )
+        onStatus("Using Android speech recognition backup.")
 
         startAndroidFallback()
     }
@@ -217,7 +287,8 @@ class VoiceAssistantController(
         if (
             !isRunning ||
             isDestroyed ||
-            usingWhisper
+            usingWhisper ||
+            liveActive
         ) {
             return
         }
@@ -227,11 +298,10 @@ class VoiceAssistantController(
             if (
                 isRunning &&
                 !isDestroyed &&
-                !usingWhisper
+                !usingWhisper &&
+                !liveActive
             ) {
-                speechController.startListening(
-                    currentLanguage
-                )
+                speechController.startListening(currentLanguage)
             }
 
         }, 700)
@@ -242,8 +312,14 @@ class VoiceAssistantController(
         if (isDestroyed) return
 
         isRunning = false
+        liveActive = false
+
+        liveStartJob?.cancel()
+        liveStartJob = null
 
         handler.removeCallbacksAndMessages(null)
+
+        liveEngine.stop()
 
         if (usingWhisper) {
             whisperEngine.releaseSession()
@@ -256,6 +332,8 @@ class VoiceAssistantController(
 
         voiceAssistant.deactivate()
 
+        Log.i(TAG, "Voice assistant stopped")
+
         onStatus("Voice assistant stopped.")
     }
 
@@ -267,13 +345,14 @@ class VoiceAssistantController(
 
         isDestroyed = true
 
-        // Streaming session release hoga,
-        // shared Whisper native model loaded rahega.
-        whisperEngine.releaseSession()
+        controllerScope.cancel()
 
+        whisperEngine.releaseSession()
         speechController.destroy()
 
         isInitialized = false
+
+        Log.i(TAG, "Voice assistant destroyed")
     }
 
     fun isRunning(): Boolean {
