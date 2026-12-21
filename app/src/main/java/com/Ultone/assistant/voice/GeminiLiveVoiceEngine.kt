@@ -1,4 +1,3 @@
-
 package com.ultone.assistant.voice
 
 import android.Manifest
@@ -29,6 +28,7 @@ class GeminiLiveVoiceEngine(
 
     private val appContext = context.applicationContext
 
+    @Volatile
     private var liveSession: LiveSession? = null
 
     companion object {
@@ -38,13 +38,14 @@ class GeminiLiveVoiceEngine(
 
     private fun getVoiceName(): String {
         return when (persona) {
-            Persona.ULTRON -> "Neno"
-            Persona.LUNA -> "Achernar"
+            Persona.ULTRON -> "Zeno"
+            Persona.LUNA -> "Leda"
         }
     }
 
     private fun getSystemPrompt(): String {
         return when (persona) {
+
             Persona.ULTRON -> """
                 You are ULTRON, a young male personal AI assistant.
 
@@ -53,16 +54,17 @@ class GeminiLiveVoiceEngine(
                 calm, confident and helpful.
 
                 VOICE:
-                Use a natural, youthful male voice.
-                Sound young, clear and energetic.
+                Use the Zeno voice.
+                Sound youthful, masculine, clear and confident.
                 Do not sound old or overly mature.
-                Keep a confident but natural tone.
+                Keep a natural, energetic speaking style.
 
                 CONVERSATION:
                 Speak naturally and clearly.
                 Keep simple replies concise.
                 Understand the user's language and reply
                 in the same language.
+                Support Hindi, Urdu and English.
                 Never pretend to be a human.
             """.trimIndent()
 
@@ -74,16 +76,17 @@ class GeminiLiveVoiceEngine(
                 warm and supportive.
 
                 VOICE:
-                Use a natural, youthful female voice.
-                Sound young, soft and clear.
+                Use the Leda voice.
+                Sound youthful, feminine, soft and clear.
                 Do not sound old or overly mature.
-                Keep a gentle but natural tone.
+                Keep a gentle and natural speaking style.
 
                 CONVERSATION:
                 Speak naturally and clearly.
                 Keep simple replies concise.
                 Understand the user's language and reply
                 in the same language.
+                Support Hindi, Urdu and English.
                 Never pretend to be a human.
             """.trimIndent()
         }
@@ -91,9 +94,14 @@ class GeminiLiveVoiceEngine(
 
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     suspend fun start() {
+
         stop()
 
         try {
+            Log.i(TAG, "Connecting to Gemini Live: $MODEL_NAME")
+            Log.i(TAG, "Persona: ${persona.displayName}")
+            Log.i(TAG, "Voice: ${getVoiceName()}")
+
             onStatus("Connecting to Gemini Live...")
 
             val systemInstruction = content {
@@ -106,6 +114,7 @@ class GeminiLiveVoiceEngine(
                 modelName = MODEL_NAME,
                 generationConfig = liveGenerationConfig {
                     responseModality = ResponseModality.AUDIO
+
                     speechConfig = SpeechConfig(
                         voice = Voice(getVoiceName())
                     )
@@ -113,14 +122,24 @@ class GeminiLiveVoiceEngine(
                 systemInstruction = systemInstruction
             )
 
+            Log.i(TAG, "Live model created. Connecting session...")
+
             val session = model.connect()
+
             liveSession = session
 
+            Log.i(TAG, "Live session connected. Starting audio...")
+
+            onStatus("Connected. Starting microphone...")
+
             session.startAudioConversation()
+
+            Log.i(TAG, "Audio conversation started successfully")
 
             onStatus("${persona.displayName} Live Voice Active")
 
         } catch (error: Exception) {
+
             Log.e(TAG, "Live voice start failed", error)
 
             stop()
@@ -136,20 +155,24 @@ class GeminiLiveVoiceEngine(
     }
 
     fun stop() {
+
         val session = liveSession ?: return
 
         liveSession = null
 
         try {
             session.stopAudioConversation()
+            Log.i(TAG, "Audio conversation stopped")
         } catch (error: Exception) {
             Log.w(TAG, "Audio stop warning", error)
         }
 
         CoroutineScope(Dispatchers.IO).launch {
+
             try {
                 session.close()
-                Log.d(TAG, "Live session closed")
+                Log.i(TAG, "Live session closed")
+
             } catch (error: Exception) {
                 Log.w(TAG, "Session close warning", error)
             }
