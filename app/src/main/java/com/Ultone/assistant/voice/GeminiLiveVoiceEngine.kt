@@ -17,15 +17,15 @@ import androidx.annotation.RequiresPermission
 import com.ultone.assistant.data.Persona
 import com.ultone.assistant.data.SecureApiKeyStorage
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.WebSocketListener
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
@@ -119,11 +119,13 @@ class GeminiLiveVoiceEngine(
 
         val setupReady = CompletableDeferred<Unit>()
 
-        val requestUrl = WS_URL.toHttpUrlOrNull()
-            ?.newBuilder()
-            ?.addQueryParameter("key", apiKey)
-            ?.build()
-            ?: throw IllegalStateException("Invalid Gemini WebSocket URL")
+        // OkHttp uses HTTPS URL internally for a secure WebSocket upgrade.
+        val httpsUrl = WS_URL.replaceFirst("wss://", "https://")
+
+        val requestUrl = okhttp3.HttpUrl.get(httpsUrl)
+            .newBuilder()
+            .addQueryParameter("key", apiKey)
+            .build()
 
         val request = Request.Builder()
             .url(requestUrl)
@@ -155,14 +157,14 @@ class GeminiLiveVoiceEngine(
                         val generationConfig = JSONObject()
                             .put(
                                 "responseModalities",
-                                org.json.JSONArray().put("AUDIO")
+                                JSONArray().put("AUDIO")
                             )
                             .put("speechConfig", speechConfig)
 
                         val systemInstruction = JSONObject()
                             .put(
                                 "parts",
-                                org.json.JSONArray().put(
+                                JSONArray().put(
                                     JSONObject().put(
                                         "text",
                                         systemPrompt()
@@ -326,7 +328,6 @@ class GeminiLiveVoiceEngine(
             startMicrophone()
 
             onStatus("${persona.displayName} Live Voice Active")
-
             Log.i(TAG, "Direct Gemini Live audio started")
 
         } catch (error: Exception) {
