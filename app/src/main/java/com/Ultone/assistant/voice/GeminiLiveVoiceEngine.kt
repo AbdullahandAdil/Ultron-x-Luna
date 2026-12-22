@@ -46,6 +46,7 @@ class GeminiLiveVoiceEngine(
         private const val INPUT_RATE = 16000
         private const val OUTPUT_RATE = 24000
         private const val AUDIO_CHUNK_SIZE = 2048
+        private const val SETUP_TIMEOUT_MS = 25000L
     }
 
     private val httpClient = OkHttpClient.Builder()
@@ -101,6 +102,63 @@ class GeminiLiveVoiceEngine(
         }
     }
 
+    private fun safeLogMessage(message: String, apiKey: String): String {
+        return message
+            .replace(apiKey, "[REDACTED]")
+            .take(1500)
+    }
+
+    private fun logServerMessage(message: JSONObject) {
+        val keys = mutableListOf<String>()
+        val iterator = message.keys()
+
+        while (iterator.hasNext()) {
+            keys.add(iterator.next())
+        }
+
+        Log.i(TAG, "Gemini server message fields: ${keys.joinToString()}")
+
+        if (message.has("setupComplete")) {
+            Log.i(TAG, "Gemini sent setupComplete")
+        }
+
+        if (message.has("error")) {
+            val error = message.optJSONObject("error")
+            Log.e(
+                TAG,
+                "Gemini server error: ${
+                    error?.optString("message", "Unknown server error")
+                        ?: "Unknown server error"
+                }"
+            )
+            Log.e(
+                TAG,
+                "Gemini error details: ${
+                    error?.toString()?.take(1500) ?: "No error details"
+                }"
+            )
+        }
+
+        if (message.has("goAway")) {
+            Log.w(TAG, "Gemini sent goAway notification")
+        }
+
+        if (message.has("serverContent")) {
+            val content = message.optJSONObject("serverContent")
+            val contentKeys = mutableListOf<String>()
+            val contentIterator = content?.keys()
+
+            while (contentIterator?.hasNext() == true) {
+                contentKeys.add(contentIterator.next())
+            }
+
+            Log.i(
+                TAG,
+                "Server content fields: ${contentKeys.joinToString()}"
+            )
+        }
+    }
+
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     suspend fun start() {
         stop()
@@ -114,9 +172,12 @@ class GeminiLiveVoiceEngine(
 
         onStatus("Connecting directly to Gemini Live...")
 
-        Log.i(TAG, "Connecting to $MODEL_NAME")
+        Log.i(TAG, "Starting Gemini Live diagnostic session")
+        Log.i(TAG, "Model: $MODEL_NAME")
         Log.i(TAG, "Persona: ${persona.displayName}")
         Log.i(TAG, "Voice: ${voiceName()}")
+        Log.i(TAG, "Input audio: PCM 16-bit, 16000 Hz, mono")
+        Log.i(TAG, "Output audio: PCM 16-bit, 24000 Hz, mono")
 
         val setupReady = CompletableDeferred<Unit>()
 
@@ -139,7 +200,20 @@ class GeminiLiveVoiceEngine(
                     webSocket: WebSocket,
                     response: Response
                 ) {
-                    Log.i(TAG, "WebSocket connected")
+                    Log.i(
+                        TAG,
+                        "WebSocket handshake successful. HTTP ${response.code}"
+                    )
+                    Log.i(
+                        TAG,
+                        "Handshake protocol: ${response.protocol}"
+                    )
+                    Log.i(
+                        TAG,
+                        "Handshake content type: ${
+                            response.header("Content-Type") ?: "not provided"
+                        }"
+                    )
 
                     try {
                         val voiceConfig = JSONObject()
@@ -182,13 +256,23 @@ class GeminiLiveVoiceEngine(
                         val message = JSONObject()
                             .put("setup", setup)
 
+                        Log.i(TAG, "Sending Gemini setup message")
+                        Log.i(
+                            TAG,
+                            "Setup configuration: model=$MODEL_NAME, modality=AUDIO, voice=${voiceName()}"
+                        )
+
                         if (!webSocket.send(message.toString())) {
                             throw IllegalStateException(
                                 "Could not send Gemini setup message"
                             )
                         }
 
+                        Log.i(TAG, "Gemini setup message sent successfully")
+
                     } catch (error: Exception) {
+                        Log.e(TAG, "Could not send setup message", error)
+
                         setupReady.completeExceptionally(error)
                     }
                 }
@@ -200,22 +284,33 @@ class GeminiLiveVoiceEngine(
                     try {
                         val message = JSONObject(text)
 
+                        // Log response structure only.
+                        // Audio data and user transcripts are not logged.
+                        logServerMessage(message)
+
                         if (message.has("setupComplete")) {
-                            Log.i(TAG, "Gemini setup completed")
+                            Log.i(TAG, "Gemini setup completed successfully")
                             setupReady.complete(Unit)
                             return
                         }
 
                         if (message.has("error")) {
                             val error = message.optJSONObject("error")
-                            val reason = error?.optString("message")
-                                ?: "Gemini server error"
+                            val reason = error?.optString(
+                                "message",
+                                "Gemini server error"
+                            ) ?: "Gemini server error"
 
-                            Log.e(TAG, reason)
+                            Log.e(
+                                TAG,
+                                "Setup/server error: ${safeLogMessage(reason, apiKey)}"
+                            )
 
                             if (!setupReady.isCompleted) {
                                 setupReady.completeExceptionally(
-                                    IllegalStateException(reason)
+                                    IllegalStateException(
+                                        safeLogMessage(reason, apiKey)
+                                    )
                                 )
                             }
                             return
@@ -226,12 +321,19 @@ class GeminiLiveVoiceEngine(
                                 ?: return
 
                         if (serverContent.optBoolean("interrupted")) {
+                            Log.i(TAG, "Gemini interrupted current response")
+
                             synchronized(audioLock) {
                                 try {
                                     audioTrack?.pause()
                                     audioTrack?.flush()
                                     audioTrack?.play()
-                                } catch (_: Exception) {
+                                } catch (error: Exception) {
+                                    Log.w(
+                                        TAG,
+                                        "Audio interruption handling failed",
+                                        error
+                                    )
                                 }
                             }
                         }
@@ -263,6 +365,7 @@ class GeminiLiveVoiceEngine(
 
                             synchronized(audioLock) {
                                 val track = audioTrack
+
                                 if (running && track != null) {
                                     track.write(
                                         audioBytes,
@@ -276,6 +379,10 @@ class GeminiLiveVoiceEngine(
 
                     } catch (error: Exception) {
                         Log.e(TAG, "Message processing error", error)
+
+                        if (!setupReady.isCompleted) {
+                            setupReady.completeExceptionally(error)
+                        }
                     }
                 }
 
@@ -284,12 +391,51 @@ class GeminiLiveVoiceEngine(
                     t: Throwable,
                     response: Response?
                 ) {
-                    Log.e(TAG, "WebSocket failure", t)
+                    Log.e(TAG, "WebSocket failure: ${t.javaClass.simpleName}")
+                    Log.e(
+                        TAG,
+                        "WebSocket failure message: ${
+                            safeLogMessage(t.message ?: "No error message", apiKey)
+                        }"
+                    )
+
+                    if (response != null) {
+                        Log.e(
+                            TAG,
+                            "WebSocket HTTP failure status: ${response.code} ${response.message}"
+                        )
+                        Log.e(
+                            TAG,
+                            "WebSocket response content type: ${
+                                response.header("Content-Type") ?: "not provided"
+                            }"
+                        )
+
+                        try {
+                            val errorBody = response.peekBody(4096).string()
+
+                            if (errorBody.isNotBlank()) {
+                                Log.e(
+                                    TAG,
+                                    "WebSocket server response: ${
+                                        safeLogMessage(errorBody, apiKey)
+                                    }"
+                                )
+                            }
+                        } catch (bodyError: Exception) {
+                            Log.w(TAG, "Could not read failure response body")
+                        }
+                    } else {
+                        Log.e(TAG, "No HTTP failure response was provided")
+                    }
 
                     if (!setupReady.isCompleted) {
                         setupReady.completeExceptionally(
                             IllegalStateException(
-                                t.message ?: "WebSocket connection failed"
+                                safeLogMessage(
+                                    t.message ?: "WebSocket connection failed",
+                                    apiKey
+                                )
                             )
                         )
                     }
@@ -303,12 +449,38 @@ class GeminiLiveVoiceEngine(
                     }
                 }
 
+                override fun onClosing(
+                    webSocket: WebSocket,
+                    code: Int,
+                    reason: String
+                ) {
+                    Log.w(
+                        TAG,
+                        "WebSocket closing: code=$code, reason=${
+                            safeLogMessage(reason, apiKey)
+                        }"
+                    )
+
+                    if (!setupReady.isCompleted) {
+                        setupReady.completeExceptionally(
+                            IllegalStateException(
+                                "Gemini closed connection before setup completed: $code"
+                            )
+                        )
+                    }
+                }
+
                 override fun onClosed(
                     webSocket: WebSocket,
                     code: Int,
                     reason: String
                 ) {
-                    Log.i(TAG, "WebSocket closed: $code $reason")
+                    Log.i(
+                        TAG,
+                        "WebSocket closed: code=$code, reason=${
+                            safeLogMessage(reason, apiKey)
+                        }"
+                    )
                 }
             }
         )
@@ -316,9 +488,13 @@ class GeminiLiveVoiceEngine(
         webSocket = socket
 
         try {
-            withTimeout(25000) {
+            Log.i(TAG, "Waiting for Gemini setupComplete...")
+
+            withTimeout(SETUP_TIMEOUT_MS) {
                 setupReady.await()
             }
+
+            Log.i(TAG, "Gemini setup handshake confirmed")
 
             withContext(Dispatchers.IO) {
                 prepareAudio()
@@ -328,11 +504,23 @@ class GeminiLiveVoiceEngine(
             startMicrophone()
 
             onStatus("${persona.displayName} Live Voice Active")
-            Log.i(TAG, "Direct Gemini Live audio started")
+            Log.i(TAG, "Direct Gemini Live audio started successfully")
 
         } catch (error: Exception) {
+            if (error is kotlinx.coroutines.TimeoutCancellationException) {
+                Log.e(
+                    TAG,
+                    "TIMEOUT: Gemini did not send setupComplete within ${SETUP_TIMEOUT_MS}ms"
+                )
+            } else {
+                Log.e(
+                    TAG,
+                    "Gemini Live startup error: ${safeLogMessage(error.message ?: "Unknown error", apiKey)}",
+                    error
+                )
+            }
+
             stop()
-            Log.e(TAG, "Live startup failed", error)
             throw error
         }
     }
@@ -423,6 +611,8 @@ class GeminiLiveVoiceEngine(
         } catch (error: Exception) {
             Log.w(TAG, "Audio effects unavailable", error)
         }
+
+        Log.i(TAG, "Microphone and speaker initialized")
     }
 
     private fun startMicrophone() {
@@ -438,6 +628,8 @@ class GeminiLiveVoiceEngine(
         if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
             throw IllegalStateException("Microphone did not start")
         }
+
+        Log.i(TAG, "Microphone recording started")
 
         recordingThread = Thread {
             val buffer = ByteArray(AUDIO_CHUNK_SIZE)
