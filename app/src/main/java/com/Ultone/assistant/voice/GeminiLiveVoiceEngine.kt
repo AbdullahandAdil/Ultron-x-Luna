@@ -20,6 +20,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -119,10 +120,9 @@ class GeminiLiveVoiceEngine(
 
         val setupReady = CompletableDeferred<Unit>()
 
-        // OkHttp uses HTTPS URL internally for a secure WebSocket upgrade.
         val httpsUrl = WS_URL.replaceFirst("wss://", "https://")
 
-        val requestUrl = okhttp3.HttpUrl.get(httpsUrl)
+        val requestUrl = httpsUrl.toHttpUrl()
             .newBuilder()
             .addQueryParameter("key", apiKey)
             .build()
