@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class VoiceAssistantController(
     context: Context,
@@ -34,6 +35,10 @@ class VoiceAssistantController(
         SupervisorJob() + Dispatchers.Main.immediate
     )
 
+    private val liveScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO
+    )
+
     private var isRunning = false
     private var isDestroyed = false
     private var isInitialized = false
@@ -50,21 +55,39 @@ class VoiceAssistantController(
         context = appContext,
         persona = persona,
         onStatus = { status ->
-            if (isRunning && !isDestroyed) {
-                onStatus(status)
+            handler.post {
+                if (isRunning && !isDestroyed) {
+                    onStatus(status)
+                }
             }
         }
     )
 
     private val voiceAssistant = VoiceAssistant(
         onWakeWordDetected = { name ->
-            onWakeWord(name)
+            if (isRunning && !isDestroyed) {
+                handler.post {
+                    if (isRunning && !isDestroyed) {
+                        onWakeWord(name)
+                    }
+                }
+            }
         },
         onCommandDetected = { command ->
-            onCommand(command)
+            if (isRunning && !isDestroyed) {
+                handler.post {
+                    if (isRunning && !isDestroyed) {
+                        onCommand(command)
+                    }
+                }
+            }
         },
         onStatusChanged = { status ->
-            onStatus(status)
+            handler.post {
+                if (!isDestroyed) {
+                    onStatus(status)
+                }
+            }
         }
     )
 
@@ -73,7 +96,11 @@ class VoiceAssistantController(
 
         onText = { text ->
             if (isRunning && !isDestroyed && usingWhisper) {
-                onStatus("Listening: $text")
+                handler.post {
+                    if (isRunning && !isDestroyed && usingWhisper) {
+                        onStatus("Listening: $text")
+                    }
+                }
             }
         },
 
@@ -87,7 +114,11 @@ class VoiceAssistantController(
 
         onStatus = { status ->
             if (isRunning && !isDestroyed && usingWhisper) {
-                onStatus(status)
+                handler.post {
+                    if (isRunning && !isDestroyed && usingWhisper) {
+                        onStatus(status)
+                    }
+                }
             }
         },
 
@@ -98,7 +129,11 @@ class VoiceAssistantController(
                 usingWhisper &&
                 finalText.isNotBlank()
             ) {
-                voiceAssistant.processSpeech(finalText)
+                handler.post {
+                    if (isRunning && !isDestroyed && usingWhisper) {
+                        voiceAssistant.processSpeech(finalText)
+                    }
+                }
             }
         }
     )
@@ -107,31 +142,35 @@ class VoiceAssistantController(
         context = appContext,
 
         onResult = { result ->
-            if (
-                isRunning &&
-                !isDestroyed &&
-                !usingWhisper &&
-                !liveActive
-            ) {
-                voiceAssistant.processSpeech(result)
-                restartListening()
+            handler.post {
+                if (
+                    isRunning &&
+                    !isDestroyed &&
+                    !usingWhisper &&
+                    !liveActive
+                ) {
+                    voiceAssistant.processSpeech(result)
+                    restartListening()
+                }
             }
         },
 
         onError = { error ->
-            if (
-                isRunning &&
-                !isDestroyed &&
-                !usingWhisper &&
-                !liveActive
-            ) {
-                onStatus(error)
-
+            handler.post {
                 if (
-                    error != "Microphone permission required" &&
-                    error != "Speech recognition is not available"
+                    isRunning &&
+                    !isDestroyed &&
+                    !usingWhisper &&
+                    !liveActive
                 ) {
-                    restartListening()
+                    onStatus(error)
+
+                    if (
+                        error != "Microphone permission required" &&
+                        error != "Speech recognition is not available"
+                    ) {
+                        restartListening()
+                    }
                 }
             }
         }
@@ -143,7 +182,10 @@ class VoiceAssistantController(
 
     fun start(language: String = "en-US") {
 
-        if (isDestroyed || isRunning) return
+        if (isDestroyed || isRunning) {
+            Log.w(TAG, "Start ignored: already running or destroyed")
+            return
+        }
 
         val permissionGranted =
             appContext.checkSelfPermission(
@@ -166,22 +208,26 @@ class VoiceAssistantController(
 
         Log.i(TAG, "Starting Gemini Live for ${persona.displayName}")
 
-        liveStartJob = controllerScope.launch {
+        liveStartJob = liveScope.launch {
 
             try {
+
                 liveEngine.start()
 
-                if (!isRunning || isDestroyed) {
-                    liveEngine.stop()
-                    return@launch
+                withContext(Dispatchers.Main) {
+
+                    if (!isRunning || isDestroyed) {
+                        liveEngine.stop()
+                        return@withContext
+                    }
+
+                    liveActive = true
+                    usingWhisper = false
+
+                    Log.i(TAG, "Gemini Live started successfully")
+
+                    onStatus("${persona.displayName} Live Voice Active")
                 }
-
-                liveActive = true
-                usingWhisper = false
-
-                Log.i(TAG, "Gemini Live started successfully")
-
-                onStatus("${persona.displayName} Live Voice Active")
 
             } catch (error: CancellationException) {
 
@@ -192,19 +238,22 @@ class VoiceAssistantController(
 
                 Log.e(TAG, "Gemini Live connection failed", error)
 
-                if (!isRunning || isDestroyed) {
-                    return@launch
+                withContext(Dispatchers.Main) {
+
+                    if (!isRunning || isDestroyed) {
+                        return@withContext
+                    }
+
+                    liveActive = false
+                    usingWhisper = false
+
+                    val reason = error.message
+                        ?: error.javaClass.simpleName
+
+                    onStatus("Gemini Live connection failed: $reason")
+
+                    Log.e(TAG, "Backup voice is disabled for this test")
                 }
-
-                liveActive = false
-                usingWhisper = false
-
-                val reason = error.message
-                    ?: error.javaClass.simpleName
-
-                onStatus("Gemini Live connection failed: $reason")
-
-                Log.e(TAG, "Backup voice is disabled for this test")
             }
         }
     }
@@ -314,6 +363,8 @@ class VoiceAssistantController(
 
         if (isDestroyed) return
 
+        val wasRunning = isRunning
+
         isRunning = false
         liveActive = false
 
@@ -335,9 +386,10 @@ class VoiceAssistantController(
 
         voiceAssistant.deactivate()
 
-        Log.i(TAG, "Voice assistant stopped")
-
-        onStatus("Voice assistant stopped.")
+        if (wasRunning) {
+            Log.i(TAG, "Voice assistant stopped")
+            onStatus("Voice assistant stopped.")
+        }
     }
 
     fun destroy() {
@@ -349,6 +401,7 @@ class VoiceAssistantController(
         isDestroyed = true
 
         controllerScope.cancel()
+        liveScope.cancel()
 
         whisperEngine.releaseSession()
         speechController.destroy()
